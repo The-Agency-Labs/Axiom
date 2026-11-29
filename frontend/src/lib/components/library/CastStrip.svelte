@@ -93,8 +93,8 @@
 	<section>
 		<Shelf label="cast" class="-mx-4 gap-3 px-4 pb-2 sm:mx-0 sm:px-0 scroll-px-4 sm:scroll-px-0">
 		{#snippet header()}
-		<div class="mb-2 flex items-center justify-between gap-3">
-			<h2 class="text-[0.9375rem] font-semibold">{data?.characters.length ? 'Characters & voice cast' : 'Cast & crew'}</h2>
+		<div class="mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+			<h2 class="text-[0.9375rem] font-semibold whitespace-nowrap">{data?.characters.length ? 'Characters & voice cast' : 'Cast & crew'}</h2>
 			{#if (data?.languages?.length ?? 0) > 1}
 				<div class="flex gap-1.5">
 					{#each data?.languages ?? [] as lang (lang)}
@@ -105,7 +105,7 @@
 		</div>
 		{#if crewLine.length}
 			<p class="mb-3 text-[0.8125rem] text-muted">
-				{#each crewLine as [label, names], i (label)}{#if i}<span class="text-faint"> · </span>{/if}{label}
+				{#each crewLine as [label, names], i (label)}{#if i}<span class="text-faint">{' · '}</span>{/if}{label}
 					<span class="text-ink">{names.slice(0, 3).join(', ')}</span>{/each}
 			</p>
 		{/if}

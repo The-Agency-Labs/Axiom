@@ -201,6 +201,9 @@ export function relativeTime(iso: string | null | undefined) {
   return "";
 }
 
+/** Scores always carry one decimal, so a column of them lines up. */
+export const formatScore = (score: number) => score.toFixed(1);
+
 export function formatDate(
   iso: string | null | undefined,
   opts: Intl.DateTimeFormatOptions = {},

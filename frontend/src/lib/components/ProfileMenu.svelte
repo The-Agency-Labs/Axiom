@@ -103,7 +103,7 @@
 	{#if open}
 		<div
 			role="menu"
-			class="absolute left-0 z-50 w-60 rounded-xl border border-line bg-surface p-1.5 shadow-xl {up
+			class="absolute left-0 z-50 {up ? 'w-full' : 'w-60'} rounded-xl border border-line bg-surface p-1.5 shadow-xl {up
 				? 'bottom-full mb-2'
 				: 'top-full mt-2'}"
 		>

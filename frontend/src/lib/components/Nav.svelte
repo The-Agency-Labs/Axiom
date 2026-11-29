@@ -17,6 +17,22 @@
 	import { net } from '#lib/offline.svelte.ts';
 	import ProfileMenu from './ProfileMenu.svelte';
 
+	// The sidebar's links fade at the bottom only while there are more below.
+	let links = $state<HTMLDivElement>();
+	let more_below = $state(false);
+	const measure = () => links && (more_below = links.scrollTop + links.clientHeight < links.scrollHeight - 1);
+	$effect(() => {
+		if (!links) return;
+		const size = new ResizeObserver(measure);
+		const items = new MutationObserver(measure);
+		size.observe(links);
+		items.observe(links, { childList: true, subtree: true });
+		return () => {
+			size.disconnect();
+			items.disconnect();
+		};
+	});
+
 	const path = $derived(page.url.pathname);
 	const under = (...roots: string[]) => roots.some((r) => path === r || path.startsWith(r + '/'));
 
@@ -55,19 +71,26 @@
 	}
 
 	const sideLink = (active: boolean) =>
-		`flex min-h-9 items-center gap-3 rounded-lg px-3 text-sm font-medium transition ${active ? 'bg-ink/8 text-ink' : 'text-muted hover:bg-ink/5 hover:text-ink'}`;
+		`flex min-h-8 items-center gap-3 rounded-lg px-3 text-sm font-medium transition ${active ? 'bg-ink/8 text-ink' : 'text-muted hover:bg-ink/5 hover:text-ink'}`;
 </script>
 
 <!-- Desktop sidebar -->
 <aside
-	class="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col overflow-y-auto border-r border-line bg-canvas/80 px-3 py-5 backdrop-blur-xl lg:flex"
+	class="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r border-line bg-canvas/80 py-5 backdrop-blur-xl lg:flex"
 	aria-label="Sidebar"
 >
-	<a href="/" class="mb-6 flex items-center gap-2.5 px-3">
+	<a href="/" class="mb-3 flex items-center gap-2.5 px-6">
 		<img src="/icon.svg" alt="" class="size-7 rounded-md" />
 		<span class="text-[1.0625rem] font-semibold tracking-tight">Axiom</span>
 	</a>
 
+	<div
+		bind:this={links}
+		onscroll={measure}
+		class="min-h-0 flex-1 overflow-y-auto px-3 [scrollbar-width:none] {more_below
+			? '[mask-image:linear-gradient(to_bottom,black_calc(100%-1.5rem),transparent)]'
+			: ''}"
+	>
 	<nav class="space-y-0.5" aria-label="Main">
 		{#each [tabs[0], tabs[2], tabs[3], upcoming] as link (link.href)}
 			<a href={link.href} class={sideLink(link.match())} aria-current={link.match() ? 'page' : undefined}>
@@ -102,7 +125,9 @@
 		{/each}
 	</nav>
 
-	<div class="sticky -bottom-5 -mb-5 mt-auto bg-canvas pt-3 pb-5">
+	</div>
+
+	<div class="px-3 pt-2">
 		<ProfileMenu up />
 	</div>
 </aside>

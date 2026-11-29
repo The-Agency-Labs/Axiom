@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { BookmarkPlus, Check, ChevronDown, Clock, Play, Star } from '@lucide/svelte';
-	import { STATUS_COLOR } from '#lib/media.ts';
+	import { STATUS_COLOR, formatScore } from '#lib/media.ts';
 	import type { Status } from '#lib/types.ts';
 	import { Button, Stepper } from '#lib/ui/index.ts';
 
@@ -69,7 +69,7 @@
 				aria-label={score ? `Score ${score}. Change` : 'Rate'}
 			>
 				<Star class="size-4 {score ? 'fill-amber-300 text-amber-300' : 'text-faint'}" />
-				{score ?? 'Rate'}
+				{score != null ? formatScore(score) : 'Rate'}
 			</button>
 			{#if mode === 'episodes' && next}
 				<Button

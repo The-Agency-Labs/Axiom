@@ -37,7 +37,7 @@
 	{#if leading}{@render leading()}{/if}
 	<span class="min-w-0 flex-1">
 		<span class="block truncate text-[0.9375rem] font-medium">{title}</span>
-		{#if subtitle}<span class="block truncate text-[0.8125rem] text-muted">{subtitle}</span>{/if}
+		{#if subtitle}<span class="line-clamp-2 text-[0.8125rem] text-muted">{subtitle}</span>{/if}
 	</span>
 	{#if trailing}{@render trailing()}{/if}
 	{#if showChevron}<ChevronRight class="size-4 shrink-0 text-faint" />{/if}

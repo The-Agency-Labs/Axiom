@@ -4,7 +4,7 @@
 	import { get, qs } from '#lib/api.ts';
 	import Cover from '#lib/components/Cover.svelte';
 	import SortSheet from '#lib/components/library/SortSheet.svelte';
-	import { hasEpisodes, isMediaType, MEDIA, NO_STATUS, progressLabel, STATUS_COLOR, STATUSES, titleHref, yearView } from '#lib/media.ts';
+	import { hasEpisodes, isMediaType, MEDIA, NO_STATUS, progressLabel, STATUS_COLOR, STATUSES, titleHref, yearView, formatScore } from '#lib/media.ts';
 	import { onSynced } from '#lib/offline.svelte.ts';
 	import { settings, typeDefaults } from '#lib/settings.svelte.ts';
 	import type { Entry, LibraryResponse, MediaType, SeasonFinished, Status } from '#lib/types.ts';
@@ -461,7 +461,7 @@
 											<span class="flex shrink-0 items-center gap-2 text-[0.8125rem] text-muted">
 												{#if entry.score}
 													<span class="flex items-center gap-1 tabular-nums">
-														<Star class="size-3.5 fill-amber-300 text-amber-300" />{entry.score}
+														<Star class="size-3.5 fill-amber-300 text-amber-300" />{formatScore(entry.score)}
 													</span>
 												{/if}
 											</span>

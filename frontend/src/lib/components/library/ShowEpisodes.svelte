@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { Check, CheckCheck, RotateCcw, Sparkles } from '@lucide/svelte';
 	import { minutesLabel } from '#lib/media.ts';
-	import { Button, EmptyState, ProgressBar, Skeleton } from '#lib/ui/index.ts';
+	import { Button, EmptyState, ProgressBar, ScrollRow, Skeleton } from '#lib/ui/index.ts';
 	import EpisodeItem from './EpisodeItem.svelte';
 	import type { ShowState } from './show.svelte.ts';
 
@@ -47,7 +47,8 @@
 		</div>
 	</section>
 
-	<div class="shelf -mx-4 mt-3 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0 scroll-px-4 sm:scroll-px-0" role="tablist" aria-label="Seasons">
+	<div class="mt-3">
+	<ScrollRow label="seasons" class="-mx-4 gap-2 px-4 pb-1 sm:mx-0 sm:px-0 scroll-px-4 sm:scroll-px-0" role="tablist" aria-label="Seasons">
 		{#each s.ordered as x (x.season_number)}
 			{@const done = x.episode_count > 0 && x.watched >= x.episode_count}
 			<button
@@ -71,6 +72,7 @@
 				{/if}
 			</button>
 		{/each}
+	</ScrollRow>
 	</div>
 
 	<section class="mt-3" aria-live="polite">

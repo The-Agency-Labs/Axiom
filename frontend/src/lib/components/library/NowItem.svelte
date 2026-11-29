@@ -161,7 +161,7 @@
 			<span class="flex items-start gap-2">
 				<span class="min-w-0 flex-1">
 					<span class="line-clamp-2 text-[0.9375rem] leading-snug font-semibold">{entry.title}</span>
-					<span class="mt-0.5 line-clamp-1 text-[0.8125rem] text-muted">{subtitle}</span>
+					<span class="mt-0.5 line-clamp-2 text-[0.8125rem] text-muted">{subtitle}</span>
 				</span>
 				{#if due}
 					<span class="flex w-9 shrink-0 flex-col overflow-hidden rounded-lg border border-line-strong bg-raised text-center leading-none" aria-hidden="true">

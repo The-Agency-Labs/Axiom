@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { countLabel, formatDate, minutesLabel, relativeTime } from '#lib/media.ts';
+	import { countLabel, formatDate, minutesLabel, relativeTime, formatScore } from '#lib/media.ts';
 	import type { EntryDetail, MediaType } from '#lib/types.ts';
 	import { Button } from '#lib/ui/index.ts';
 
@@ -33,7 +33,7 @@
 			if (h.status) bits.push(h.status);
 			if (h.progress)
 				bits.push(kind === 'game' ? minutesLabel(h.progress) : countLabel(kind, h.progress));
-			if (h.score) bits.push(`★ ${h.score}`);
+			if (h.score) bits.push(`★ ${formatScore(h.score)}`);
 			out.push({ at: h.date, text: bits.join(' · ') || 'Updated' });
 		}
 		return out.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));

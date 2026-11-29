@@ -5,10 +5,10 @@
 	import { get } from '#lib/api.ts';
 	import Cover from '#lib/components/Cover.svelte';
 	import BarChart from '#lib/components/reading/BarChart.svelte';
-	import { formatDate, MEDIA, minutesLabel } from '#lib/media.ts';
+	import { formatDate, MEDIA, minutesLabel, formatScore } from '#lib/media.ts';
 	import { toast } from '#lib/toast.svelte.ts';
 	import type { MediaType, YearSnapshot } from '#lib/types.ts';
-	import { Button, Card, Chip, ChipRow, EmptyState, Skeleton } from '#lib/ui/index.ts';
+	import { Button, Card, Chip, ChipRow, EmptyState, Skeleton, ScrollRow } from '#lib/ui/index.ts';
 
 	const year = $derived(Number(page.params.year));
 	let data = $state<YearSnapshot | null>(null);
@@ -144,8 +144,11 @@
 		<EmptyState icon={CalendarDays} title="Nothing tracked in {year}" description="Finish or progress something and it will show up here." />
 	{:else}
 		<div class="mt-3 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
-			{#each headline as card (card.label)}
-				<div class="rounded-[var(--radius-card)] border border-line bg-surface p-4">
+			{#each headline as card, i (card.label)}
+				<!-- An odd last card fills its row until all of them fit on one. -->
+				<div class="rounded-[var(--radius-card)] border border-line bg-surface p-4 {i === headline.length - 1 && headline.length % 2
+					? 'col-span-2 xl:col-span-1'
+					: ''}">
 					<p class="flex items-center gap-1.5 text-xs text-muted"><card.icon class="size-3.5" />{card.label}</p>
 					<p class="mt-2 text-3xl font-semibold tracking-tight tabular-nums">{card.value}</p>
 					<p class="text-xs text-faint">{card.sub}</p>
@@ -153,7 +156,7 @@
 			{/each}
 		</div>
 
-		<div class="mt-6 grid gap-4 md:grid-cols-2">
+		<div class="mt-6 grid items-start gap-4 md:grid-cols-2">
 			{#each sections as section (section.type)}
 				{@const meta = MEDIA[section.type]}
 				<section class="min-w-0 rounded-[var(--radius-card)] border border-line bg-surface p-4">
@@ -240,15 +243,15 @@
 		<div class="mt-4 grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,18rem)]">
 			{#if data.top_rated.length}
 				<Card title="Highest rated" icon={Star} accent="var(--color-warning)" class="min-w-0">
-					<div class="shelf -mx-4 flex gap-3 overflow-x-auto px-4 pb-1 scroll-px-4">
+					<ScrollRow label="highest rated" class="-mx-4 gap-3 px-4 pb-1 scroll-px-4">
 						{#each data.top_rated as entry (entry.media_type + entry.id)}
 							<a href="/item/{entry.media_type}/{entry.id}" class="w-24 shrink-0">
 								<Cover src={entry.item.image} title={entry.item.title} type={entry.media_type} class="aspect-[2/3] w-full" />
 								<p class="mt-1.5 line-clamp-1 text-xs font-medium">{entry.item.title}</p>
-								<p class="text-[0.75rem] text-faint">★ {entry.score}</p>
+								<p class="text-[0.75rem] text-faint">{entry.score != null ? `★ ${formatScore(entry.score)}` : ''}</p>
 							</a>
 						{/each}
-					</div>
+					</ScrollRow>
 				</Card>
 			{/if}
 			{#if data.genres.length}
@@ -281,7 +284,7 @@
 									<a href="/item/{entry.media_type}/{entry.id}">
 										<Cover src={entry.item.image} title={entry.item.title} type={entry.media_type} class="aspect-[2/3] w-full" />
 										<p class="mt-1.5 line-clamp-1 text-xs font-medium">{entry.item.title}</p>
-										<p class="text-[0.75rem] text-faint">{formatDate(entry.end_date)}{entry.score ? ` · ★ ${entry.score}` : ''}</p>
+										<p class="text-[0.75rem] text-faint">{formatDate(entry.end_date)}{entry.score ? ` · ★ ${formatScore(entry.score)}` : ''}</p>
 									</a>
 								{/each}
 							</div>

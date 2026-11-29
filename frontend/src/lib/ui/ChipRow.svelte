@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import ScrollRow from './ScrollRow.svelte';
 
 	/**
 	 * Row of <Chip>s that slides sideways (the row only, never the page; it can't be dragged
@@ -20,7 +21,7 @@
 		? 'sticky top-(--topbar) lg:top-(--safe-top)'
 		: ''} {className}"
 >
-	<div class="shelf flex gap-2 overflow-x-auto overflow-y-hidden">
+	<ScrollRow {label} class="gap-2 overflow-y-hidden">
 		{@render children()}
-	</div>
+	</ScrollRow>
 </div>

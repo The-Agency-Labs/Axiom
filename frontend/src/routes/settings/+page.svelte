@@ -60,6 +60,8 @@
 
 <svelte:head><title>Settings · Axiom</title></svelte:head>
 
+<div class="mx-auto max-w-2xl">
+
 <a href="/more" class="-ml-2 mb-1 inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-sm text-muted hover:text-ink lg:hidden">
 	<ChevronLeft class="size-4" /> More
 </a>
@@ -72,9 +74,9 @@
 		<div class="space-y-4"><Skeleton class="h-40 w-full" /><Skeleton class="h-64 w-full" /></div>
 	{/if}
 {:else}
-	<Tabs label="Settings sections" variant="underline" full class="mb-5 max-w-2xl" value={tab} options={tabOptions} onchange={pickTab} />
+	<Tabs label="Settings sections" variant="underline" full class="mb-5" value={tab} options={tabOptions} onchange={pickTab} />
 
-	<div class="max-w-2xl space-y-4">
+	<div class="space-y-4">
 		{#if tab === 'general'}
 			<MediaTypesCard />
 
@@ -106,3 +108,4 @@
 		{/if}
 	</div>
 {/if}
+</div>

@@ -3,7 +3,7 @@
 	import Cover from '#lib/components/Cover.svelte';
 	import StatusBadge from './StatusBadge.svelte';
 	import ProgressBar from './ProgressBar.svelte';
-	import { MEDIA } from '#lib/media.ts';
+	import { MEDIA, formatScore } from '#lib/media.ts';
 	import type { MediaType, Status } from '#lib/types.ts';
 	import type { Snippet } from 'svelte';
 
@@ -52,7 +52,7 @@
 				<span
 					class="absolute top-2 right-2 flex items-center gap-1 rounded-full bg-black/70 px-2 py-0.5 text-[0.75rem] font-semibold text-white backdrop-blur"
 				>
-					<Star class="size-3 fill-amber-300 text-amber-300" />{score}
+					<Star class="size-3 fill-amber-300 text-amber-300" />{formatScore(score)}
 				</span>
 			{/if}
 			{#if progress != null}
@@ -66,7 +66,7 @@
 				</div>
 			{/if}
 		</div>
-		<p class="mt-2 line-clamp-2 text-[0.8125rem] leading-snug font-medium" aria-hidden="true">{title}</p>
+		<p class="mt-2 line-clamp-2 min-h-[2lh] text-[0.8125rem] leading-snug font-medium" aria-hidden="true">{title}</p>
 		{#if detail}
 			<div class="mt-0.5 min-w-0 text-[0.75rem] text-faint">{@render detail()}</div>
 			{#if status}<StatusBadge {status} compact class="mt-0.5" />{/if}

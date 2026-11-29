@@ -69,6 +69,7 @@
 					<p class="font-medium">
 						{user.username}{#if user.username === me}<span class="ml-1 text-xs text-muted">(you)</span>{/if}
 					</p>
+					{#if user.username === me}<p class="text-xs text-faint">You can't change your own access.</p>{/if}
 					<div class="flex flex-wrap items-center gap-x-4">
 						<span class="flex items-center text-sm text-muted">
 							Active

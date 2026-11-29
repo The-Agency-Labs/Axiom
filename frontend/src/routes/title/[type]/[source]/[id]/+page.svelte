@@ -553,9 +553,10 @@
 					<Card title="Details">
 						<dl class="grid grid-cols-2 gap-x-4 gap-y-3 lg:grid-cols-1">
 							{#each details.slice(0, 10) as [key, value] (key)}
-								<div class="min-w-0">
+								<!-- Label and value share rows with their neighbour, so a wrapped label keeps values level. -->
+								<div class="row-span-2 grid min-w-0 grid-rows-subgrid gap-y-0.5">
 									<dt class="text-[0.75rem] tracking-wide text-faint uppercase">{key.replaceAll('_', ' ')}</dt>
-									<dd class="mt-0.5 text-sm break-words">{value}</dd>
+									<dd class="text-sm break-words">{value}</dd>
 								</div>
 							{/each}
 						</dl>

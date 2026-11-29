@@ -2,7 +2,7 @@
 	import { ChevronRight, Library } from '@lucide/svelte';
 	import { get } from '#lib/api.ts';
 	import Cover from '#lib/components/Cover.svelte';
-	import { Card, Skeleton, StatusBadge } from '#lib/ui/index.ts';
+	import { Card, ScrollRow, Skeleton, StatusBadge } from '#lib/ui/index.ts';
 	import { bookHref } from './format.ts';
 	import type { SeriesDetail } from './types.ts';
 
@@ -45,7 +45,7 @@
 				Series<ChevronRight class="size-4" />
 			</a>
 		{/snippet}
-		<ol class="shelf -mx-4 flex gap-3 overflow-x-auto px-4 pb-1 scroll-px-4" aria-label="Books in {series.name}">
+		<ScrollRow as="ol" label="books" class="-mx-4 gap-3 px-4 pb-1 scroll-px-4" aria-label="Books in {series.name}">
 			{#each series.books as b, i (b.source + b.media_id)}
 				{@const current = isCurrent(b)}
 				{#if gapsBefore.get(i)}
@@ -67,6 +67,6 @@
 					</a>
 				</li>
 			{/each}
-		</ol>
+		</ScrollRow>
 	</Card>
 {/if}

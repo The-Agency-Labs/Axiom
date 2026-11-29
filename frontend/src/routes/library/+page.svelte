@@ -41,7 +41,7 @@
 				<ListRow
 					href="/library/{type}"
 					title={meta.plural}
-					subtitle={c ? `${c.all} tracked${c.active ? ` · ${c.active} in progress` : ''}` : ' '}
+					subtitle={c ? (c.active ? `${c.active} in progress` : `${c.all} tracked`) : ' '}
 				>
 					{#snippet leading()}
 						<span

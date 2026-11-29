@@ -75,6 +75,7 @@
 <svelte:head><title>Activity · Axiom</title></svelte:head>
 
 <PullToRefresh onrefresh={reset}>
+	<div class="mx-auto max-w-3xl">
 	<header class="mb-3 flex items-center justify-between gap-3">
 		<div>
 			<h1 class="text-2xl font-semibold tracking-tight sm:text-3xl">Activity</h1>
@@ -83,7 +84,7 @@
 		<Button href="/year" variant="secondary" icon={CalendarDays} class="shrink-0">{new Date().getFullYear()}</Button>
 	</header>
 
-	<div class="max-w-3xl">
+	<div>
 		{#each days as [day, items] (day)}
 			<section class="mb-5">
 				<h2
@@ -133,5 +134,6 @@
 				{#if loading}<Skeleton class="h-16 w-full" />{/if}
 			</div>
 		{/if}
+	</div>
 	</div>
 </PullToRefresh>
