@@ -9,6 +9,8 @@ When it syncs:
   * on suspend (sleep cover / power button), on closing a book and on exit,
     if Wi-Fi is up;
   * on resume and whenever Wi-Fi connects, to flush anything missed.
+An upload holds up the screen, so these only go to the network when there is
+something new since the last one that worked.
 
 It also sends the open book's table of contents (chapter titles and the
 pages they start on, as KOReader lays the book out) so Axiom can show
@@ -44,6 +46,8 @@ local OVERLAP_SECONDS = 48 * 3600
 local MAX_ZONE_CHANGES = 200
 local MAX_ROWS_PER_REQUEST = 4000
 local TIMEOUT_SECONDS = 8
+-- Quitting shouldn't hang on a slow network: what is left goes up next time.
+local EXIT_TIMEOUT_SECONDS = 3
 
 local Axiom = WidgetContainer:extend{
     name = "axiom",
@@ -92,12 +96,13 @@ function Axiom:init()
     self:noteZone()
     self.ui.menu:registerToMainMenu(self)
     quitting = false
+    -- Opening and closing books makes new instances: start Tailscale only once.
     if not launched then
         launched = os.time()
         os.remove(TAILSCALE_UP) -- may be left from a run that crashed
-    end
-    if self.settings.tailscale ~= false then
-        tailscale("start")  -- no-op if it's already running
+        if self.settings.tailscale ~= false then
+            tailscale("start")  -- no-op if it's already running
+        end
     end
 end
 
@@ -177,6 +182,21 @@ function Axiom:flushStatistics()
     end
 end
 
+-- Changes whenever the statistics plugin records a page.
+function Axiom:statisticsMark()
+    local SQ3 = require("lua-ljsqlite3/init")
+    local conn = SQ3.open(DataStorage:getSettingsDir() .. "/statistics.sqlite3")
+    local ok, mark = pcall(function()
+        local stmt = conn:prepare("SELECT COUNT(*), MAX(rowid) FROM page_stat_data;")
+        local row = stmt:step()
+        stmt:close()
+        return tostring(tonumber(row[1])) .. ":" .. tostring(tonumber(row[2]))
+    end)
+    pcall(conn.close, conn)
+    if not ok then error(mark, 0) end
+    return mark
+end
+
 function Axiom:readRows(since)
     local SQ3 = require("lua-ljsqlite3/init")
     local db_path = DataStorage:getSettingsDir() .. "/statistics.sqlite3"
@@ -234,11 +254,12 @@ function Axiom:queryRows(conn, since)
     return order, max_time, count
 end
 
-function Axiom:post(path, body)
+function Axiom:post(path, body, timeout)
     local url = self.settings.server:gsub("/+$", "") .. path
     local http = url:match("^https://") and require("ssl.https") or require("socket.http")
     local socketutil = require("socketutil")
-    socketutil:set_timeout(TIMEOUT_SECONDS, TIMEOUT_SECONDS * 2)
+    timeout = timeout or TIMEOUT_SECONDS
+    socketutil:set_timeout(timeout, timeout * 2)
     local response = {}
     local _ok, code = http.request{
         url = url,
@@ -313,12 +334,11 @@ function Axiom:captureTOC()
 end
 
 -- Send every table of contents captured but not yet accepted by Axiom.
-function Axiom:sendTOCs()
-    self:captureTOC()
+function Axiom:sendTOCs(timeout)
     local pending = self.settings.toc_pending or {}
     self.settings.toc_sent = self.settings.toc_sent or {}
     for md5, item in pairs(pending) do
-        local okp, code, body = pcall(self.post, self, "/api/v1/reading/koreader/toc", json.encode(item.payload))
+        local okp, code, body = pcall(self.post, self, "/api/v1/reading/koreader/toc", json.encode(item.payload), timeout)
         if okp and code == 200 then
             pending[md5] = nil
             self.settings.toc_sent[md5] = item.key
@@ -381,6 +401,13 @@ function Axiom:upload(reason, interactive)
     self:reload()
     self:noteZone()
     self:flushStatistics()
+    self:captureTOC()
+    local mark = self:statisticsMark()
+    if not interactive and mark == self.settings.uploaded
+        and not next(self.settings.toc_pending or {}) then
+        return 0 -- nothing new: stay off the network
+    end
+    local timeout = reason == "exit" and EXIT_TIMEOUT_SECONDS or nil
     local total = 0
     local watermark = tonumber(self.settings.watermark) or 0
     -- A watermark ahead of the clock means the clock was set back.
@@ -392,12 +419,15 @@ function Axiom:upload(reason, interactive)
         if count == 0 then break end
 
         local ok, code, body = pcall(self.post, self, "/api/v1/reading/koreader",
-            json.encode({ device = device, books = books }))
+            json.encode({ device = device, books = books }), timeout)
         if not ok or code ~= 200 then
             if ok and code == nil then
                 -- Server not reachable yet (Wi-Fi or Tailscale still coming
                 -- up, e.g. right after KOReader starts): not an error, retry.
                 logger.info("axiom: server unreachable, retrying in 60 s (" .. reason .. ")")
+                if self.settings.tailscale ~= false and not quitting and reason ~= "exit" then
+                    tailscale("start") -- in case it stopped
+                end
                 self:retryIn(60)
                 if interactive then
                     UIManager:show(InfoMessage:new{ text = _("Can't reach the server yet; will retry in a minute.") })
@@ -419,8 +449,9 @@ function Axiom:upload(reason, interactive)
         if count < MAX_ROWS_PER_REQUEST then break end
     end
 
-    self:sendTOCs()
+    self:sendTOCs(timeout)
 
+    self.settings.uploaded = mark
     self.settings.watermark = watermark
     self.settings.last_sync = os.date("%Y-%m-%d %H:%M")
     self.settings.last_error = nil
@@ -560,6 +591,7 @@ function Axiom:addToMainMenu(menu_items)
                 text = _("Resend all history"),
                 callback = function()
                     self.settings.watermark = 0
+                    self.settings.uploaded = nil
                     self:save()
                     self:sync("full", true)
                 end,
