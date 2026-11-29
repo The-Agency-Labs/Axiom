@@ -53,10 +53,30 @@ local Axiom = WidgetContainer:extend{
 -- Optional Tailscale helper (see clients/koreader/kindle/ts.sh). When it's
 -- installed, Tailscale runs only while KOReader is open, which saves battery.
 local TAILSCALE = "/mnt/us/tailscale/ts.sh"
+-- Present once the helper reports Tailscale connected.
+local TAILSCALE_UP = "/var/tmp/axiom-tailscale-up"
+-- How long after launch an automatic sync waits for Tailscale to connect.
+local TAILSCALE_GRACE_SECONDS = 45
+
+-- An upload freezes the screen until it finishes or times out, so none is
+-- tried while it is bound to fail. Both are shared by the file browser's and
+-- the reader's instance of the plugin.
+local launched -- when KOReader started
+local quitting = false -- Tailscale has been stopped on the way out
+
+local function tailscaleInstalled()
+    return lfs.attributes(TAILSCALE, "mode") == "file"
+end
 
 local function tailscale(action, wait)
-    if lfs.attributes(TAILSCALE, "mode") ~= "file" then return end
-    os.execute(TAILSCALE .. " " .. action .. " >/dev/null 2>&1" .. (wait and "" or " &"))
+    if not tailscaleInstalled() then return end
+    local command = TAILSCALE .. " " .. action .. " >/dev/null 2>&1"
+    if action == "start" then
+        command = "(" .. command .. " && touch " .. TAILSCALE_UP .. ")"
+    else
+        os.remove(TAILSCALE_UP)
+    end
+    os.execute(command .. (wait and "" or " &"))
 end
 
 -- Minutes the device's clock was ahead of UTC at time t.
@@ -71,6 +91,11 @@ function Axiom:init()
     self.settings = G_reader_settings:readSetting(SETTINGS_KEY) or {}
     self:noteZone()
     self.ui.menu:registerToMainMenu(self)
+    quitting = false
+    if not launched then
+        launched = os.time()
+        os.remove(TAILSCALE_UP) -- may be left from a run that crashed
+    end
     if self.settings.tailscale ~= false then
         tailscale("start")  -- no-op if it's already running
     end
@@ -112,6 +137,22 @@ function Axiom:offsetAt(t)
         -- A few seconds' grace: a change is noted just as its first page opens.
         if zones[i].since <= t + 5 then return zones[i].offset end
     end
+end
+
+function Axiom:tailscaleConnecting()
+    return self.settings.tailscale ~= false and tailscaleInstalled()
+        and os.time() - launched < TAILSCALE_GRACE_SECONDS
+        and not lfs.attributes(TAILSCALE_UP, "mode")
+end
+
+-- Try again later, once however often it's asked for.
+function Axiom:retryIn(seconds)
+    if self.retry_scheduled then return end
+    self.retry_scheduled = true
+    UIManager:scheduleIn(seconds, function()
+        self.retry_scheduled = false
+        self:sync("retry")
+    end)
 end
 
 function Axiom:isConfigured()
@@ -297,6 +338,14 @@ end
 -- Upload everything newer than the last successful sync. Returns rows sent.
 function Axiom:sync(reason, interactive)
     if self.syncing then return 0 end
+    if not interactive then
+        -- Closing the book on the way out: the pages go up next time.
+        if quitting then return 0 end
+        if self:tailscaleConnecting() then
+            self:retryIn(10)
+            return 0
+        end
+    end
     if not self:isConfigured() then
         if interactive then
             UIManager:show(InfoMessage:new{ text = _("Set the server and token first.") })
@@ -349,13 +398,7 @@ function Axiom:upload(reason, interactive)
                 -- Server not reachable yet (Wi-Fi or Tailscale still coming
                 -- up, e.g. right after KOReader starts): not an error, retry.
                 logger.info("axiom: server unreachable, retrying in 60 s (" .. reason .. ")")
-                if not self.retry_scheduled then
-                    self.retry_scheduled = true
-                    UIManager:scheduleIn(60, function()
-                        self.retry_scheduled = false
-                        self:sync("retry")
-                    end)
-                end
+                self:retryIn(60)
                 if interactive then
                     UIManager:show(InfoMessage:new{ text = _("Can't reach the server yet; will retry in a minute.") })
                 end
@@ -412,6 +455,7 @@ end
 function Axiom:onExit()
     self:sync("exit")
     if self.settings.tailscale ~= false then
+        quitting = true -- the book closes after this, with no way to upload
         tailscale("stop", true)
     end
 end
