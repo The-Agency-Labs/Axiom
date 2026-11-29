@@ -247,7 +247,7 @@ func TestEnsureItemClassifiesAndStoresIds(t *testing.T) {
 	env.Mappings.AddShow(200, 1, 0, 5001, 4001)
 	env.Mappings.AddShow(200, 2, 0, 5002, 4002)
 	env.Mappings.AddMovie(300, 5003, 4003)
-	// AniList supplies the native title and studios of the first cour.
+	// AniList supplies the romanized title and studios of the first cour.
 	reg := env.Catalog.Reg
 	reg.P.AniList = &fakeAniList{graphql: `{"Media":{"id":5001,"title":{"native":"アニメ","romaji":"Anime"},"studios":{"nodes":[{"name":"Studio X"}]}}}`}
 
@@ -275,7 +275,7 @@ func TestEnsureItemClassifiesAndStoresIds(t *testing.T) {
 	}
 	eq(t, "anime kind", anime.Kind, "anime")
 	eq(t, "anime override", anime.KindOverride, int64(0))
-	eq(t, "native title", anime.NativeTitle, "アニメ")
+	eq(t, "romanized title", anime.NativeTitle, "Anime")
 	ids, _ = env.Catalog.ItemIDs(ctx, anime.ID)
 	if len(ids["anilist"]) != 2 || len(ids["mal"]) != 2 {
 		t.Errorf("anime ids = %v", ids)

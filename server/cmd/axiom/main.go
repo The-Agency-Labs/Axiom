@@ -119,6 +119,11 @@ func serve() error {
 		} else if n > 0 {
 			slog.Info("banner art backfill", "refreshed", n)
 		}
+		if n, err := cat.BackfillRomaji(ctx); err != nil {
+			slog.Warn("romanized titles", "err", err)
+		} else if n > 0 {
+			slog.Info("romanized titles", "refreshed", n)
+		}
 		if _, err := cat.BackfillCredits(ctx, catalog.CreditsBackfillLimit); err != nil {
 			slog.Warn("credits backfill", "err", err)
 		}

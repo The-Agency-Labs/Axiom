@@ -19,6 +19,8 @@ import (
 type Registry struct {
 	P        Providers
 	Mappings Mappings
+
+	romajiByID sync.Map // AniList id -> romanized title
 }
 
 // NewRegistry returns a Registry. mappings may be nil (no anime enrichment or
@@ -46,7 +48,11 @@ func (r *Registry) Metadata(ctx context.Context, kind, source, id string) (Metad
 	switch kind {
 	case KindTV:
 		if source == SourceTVDB && p.TVDB != nil {
-			return p.TVDB.Series(ctx, id)
+			meta, err := p.TVDB.Series(ctx, id)
+			if err != nil {
+				return nil, err
+			}
+			return r.romanizeSeries(ctx, id, meta), nil
 		}
 		if source == SourceTMDB && p.TMDB != nil {
 			return p.TMDB.TV(ctx, id)
@@ -65,7 +71,7 @@ func (r *Registry) Metadata(ctx context.Context, kind, source, id string) (Metad
 			if err != nil {
 				return nil, err
 			}
-			return r.withTVDBMappingIDs(ctx, id, meta), nil
+			return r.romanizeSeries(ctx, id, r.withTVDBMappingIDs(ctx, id, meta)), nil
 		case SourceTMDB:
 			if p.TMDB == nil {
 				break
@@ -306,12 +312,12 @@ const anilistEnrichQuery = `
 query ($id: Int) {
   Media(id: $id, type: ANIME) {
     id idMal
-    title { native romaji }
+    title { romaji }
     studios(isMain: true) { nodes { name } }
   }
 }`
 
-// enrichAnime adds AniList data to TMDB metadata of an anime: the native
+// enrichAnime adds AniList data to TMDB metadata of an anime: the romanized
 // title, the studios (TMDB only lists production companies) and the AniList
 // and MAL ids. Failures are logged and the TMDB metadata is returned as is.
 func (r *Registry) enrichAnime(ctx context.Context, kind, id string, meta Metadata) Metadata {
@@ -337,7 +343,7 @@ func (r *Registry) enrichAnime(ctx context.Context, kind, id string, meta Metada
 	var resp struct {
 		Media *struct {
 			Title struct {
-				Native string `json:"native"`
+				Romaji string `json:"romaji"`
 			} `json:"title"`
 			Studios struct {
 				Nodes []struct {
@@ -349,7 +355,7 @@ func (r *Registry) enrichAnime(ctx context.Context, kind, id string, meta Metada
 	if json.Unmarshal(raw, &resp) != nil || resp.Media == nil {
 		return out
 	}
-	if n := resp.Media.Title.Native; n != "" {
+	if n := subtitle(resp.Media.Title.Romaji, providers.Str(meta, "title")); n != "" {
 		out["native_title"] = n
 	}
 	if len(resp.Media.Studios.Nodes) > 0 {
