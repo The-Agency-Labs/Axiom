@@ -52,7 +52,7 @@
 			<li>
 				<button
 					type="button"
-					class="flex w-full flex-col items-center gap-1 rounded-lg py-1 transition {on ? 'bg-ink/8' : 'hover:bg-ink/5'}"
+					class="flex w-full flex-col items-center gap-1 rounded-lg py-1"
 					aria-pressed={on}
 					aria-label="{parseDay(d.date).toLocaleDateString(undefined, { weekday: 'long' })}: {d.pages} pages, {minutesLabel(d.minutes)}"
 					onclick={() => (picked = picked === d.date ? null : d.date)}
@@ -67,7 +67,7 @@
 						class="grid size-6 place-items-center rounded-full text-[0.75rem] {d.date === todayIso
 							? 'bg-ink text-canvas font-semibold'
 							: on
-								? 'font-semibold text-ink'
+								? 'font-semibold text-ink ring-1 ring-line-strong'
 								: 'text-faint'}"
 						>{parseDay(d.date).toLocaleDateString(undefined, { weekday: 'narrow' })}</span
 					>

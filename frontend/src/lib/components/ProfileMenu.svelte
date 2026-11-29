@@ -97,10 +97,7 @@
 		onclick={() => (open = !open)}
 	>
 		<Avatar />
-		<span class="min-w-0 flex-1">
-			<span class="block truncate text-sm font-semibold">{label}</span>
-			<span class="block truncate text-xs text-brand">Account and settings</span>
-		</span>
+		<span class="min-w-0 flex-1 truncate text-sm font-semibold">{label}</span>
 	</button>
 
 	{#if open}
