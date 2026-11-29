@@ -11,8 +11,9 @@
  *   from cached API data.
  * - GET /api/v1/*: stale-while-revalidate (answer from cache instantly, refresh in the background and
  *   tell open pages via postMessage `api-updated` when the body changed). Exceptions:
- *     search endpoints: network first, cache only as an offline fallback;
- *     auth, tokens, users: never cached.
+ *     search endpoints, and reads marked X-Axiom-Fresh (a refresh): network first, cache only
+ *     as an offline fallback;
+ *     auth, tokens, users, the source sync: never cached (starting a sync drops nothing).
  *   Any successful write (POST/PATCH/PUT/DELETE) under /api/v1 drops the cached API responses so
  *   the next read cannot show data from before the write.
  * - Images (posters, covers; same- and cross-origin): cache-first in a separate cache capped at
@@ -34,7 +35,7 @@ const ASSETS = [...immutable, ...assets].map(({ path }) => (path.startsWith('/')
 ASSETS.push('/200.html');
 const ASSET_SET = new Set(ASSETS);
 
-const NEVER_CACHE = /^\/api\/v1\/(auth|tokens|users)(\/|$)/;
+const NEVER_CACHE = /^\/api\/v1\/(auth|tokens|users|sources\/sync)(\/|$)/;
 const NETWORK_FIRST = /^\/api\/v1\/(search|series\/search|people\/search)(\/|$)/;
 const OTHER_SERVER = /^\/(kosync|webhook|calendar|health)(\/|$)/;
 
@@ -92,7 +93,8 @@ sw.addEventListener('fetch', (event) => {
 
 	if (url.pathname.startsWith('/api/v1/')) {
 		if (NEVER_CACHE.test(url.pathname)) return;
-		event.respondWith(NETWORK_FIRST.test(url.pathname) ? networkFirst(request) : staleWhileRevalidate(event, request));
+		const fresh = NETWORK_FIRST.test(url.pathname) || request.headers.has('X-Axiom-Fresh');
+		event.respondWith(fresh ? networkFirst(request) : staleWhileRevalidate(event, request));
 		return;
 	}
 	if (url.pathname.startsWith('/api/')) return;

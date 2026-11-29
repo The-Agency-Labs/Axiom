@@ -47,8 +47,8 @@ WHERE user_id = ? AND document_id IS NOT NULL
 GROUP BY document_id;
 
 -- name: InsertPageEvent :execrows
-INSERT INTO page_events (document_id, page, start_time, duration_seconds, total_pages)
-VALUES (?, ?, ?, ?, ?)
+INSERT INTO page_events (document_id, page, start_time, duration_seconds, total_pages, utc_offset)
+VALUES (?, ?, ?, ?, ?, ?)
 ON CONFLICT (document_id, page, start_time) DO NOTHING;
 
 -- name: ListPageEvents :many
@@ -59,8 +59,8 @@ DELETE FROM reading_sessions WHERE document_id = ? AND source = 'koreader';
 
 -- name: InsertReadingSession :one
 INSERT INTO reading_sessions (user_id, source, document_id, item_id, title, started_at, ended_at,
-                              duration_seconds, pages_read, start_page, end_page, chapters_read, device)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                              duration_seconds, pages_read, start_page, end_page, chapters_read, device, utc_offset)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING *;
 
 -- name: SetDocumentSessionsItem :exec
@@ -91,13 +91,18 @@ ORDER BY reading_sessions.started_at DESC, reading_sessions.id DESC
 LIMIT sqlc.arg(max_rows);
 
 -- name: ListSessionsForStats :many
-SELECT started_at, pages_read, chapters_read, duration_seconds
+SELECT started_at, utc_offset, pages_read, chapters_read, duration_seconds
 FROM reading_sessions
 WHERE reading_sessions.user_id = ? AND started_at >= ? AND started_at < ?
   AND (document_id IS NULL OR document_id NOT IN (SELECT id FROM reading_documents WHERE ignored = 1));
 
+-- name: LatestReadingOffset :one
+SELECT utc_offset FROM reading_sessions
+WHERE user_id = sqlc.arg(user_id) AND started_at >= sqlc.arg(since) AND utc_offset IS NOT NULL
+ORDER BY started_at DESC, id DESC LIMIT 1;
+
 -- name: ListReadSessionStarts :many
-SELECT started_at FROM reading_sessions
+SELECT started_at, utc_offset FROM reading_sessions
 WHERE reading_sessions.user_id = ? AND (pages_read > 0 OR chapters_read > 0)
   AND (document_id IS NULL OR document_id NOT IN (SELECT id FROM reading_documents WHERE ignored = 1));
 

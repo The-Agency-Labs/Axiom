@@ -66,7 +66,7 @@ type Service struct {
 	Q       *db.Queries
 	Catalog *catalog.Catalog
 	Library *library.Service
-	// Now and Loc are the clock and the zone days are read in.
+	// Now is the clock; Loc is the server zone, used when the user set none (see Home).
 	Now func() time.Time
 	Loc *time.Location
 }
@@ -167,6 +167,7 @@ type PageStat struct {
 	StartTime  int64 // epoch seconds
 	Duration   int64
 	TotalPages *int64
+	UTCOffset  *int64 // minutes, the device's clock when the page was read
 }
 
 // KOBook is one book of a KOReader upload.
@@ -208,9 +209,13 @@ func (s *Service) IngestKOReader(ctx context.Context, userID int64, b KOBook, de
 			if total != nil && *total > 0 {
 				tp = nullInt(*total, true)
 			}
+			var offset sql.NullInt64
+			if o := st.UTCOffset; o != nil && *o >= MinOffset && *o <= MaxOffset {
+				offset = nullInt(*o, true)
+			}
 			n, err := q.InsertPageEvent(ctx, db.InsertPageEventParams{
 				DocumentID: doc.ID, Page: st.Page, StartTime: Stamp(time.Unix(st.StartTime, 0)),
-				DurationSeconds: st.Duration, TotalPages: tp,
+				DurationSeconds: st.Duration, TotalPages: tp, UtcOffset: offset,
 			})
 			if err != nil {
 				return err
@@ -297,7 +302,7 @@ func rebuildSessions(ctx context.Context, q *db.Queries, doc Document, device st
 			Title: doc.Title, StartedAt: g[0].StartTime,
 			EndedAt:         Stamp(parseStamp(last.StartTime).Add(time.Duration(last.DurationSeconds) * time.Second)),
 			DurationSeconds: seconds, PagesRead: int64(len(pages)),
-			StartPage: nullInt(low, true), EndPage: nullInt(high, true), Device: device,
+			StartPage: nullInt(low, true), EndPage: nullInt(high, true), Device: device, UtcOffset: g[0].UtcOffset,
 		})
 		if err != nil {
 			return err

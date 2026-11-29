@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Camera, ChevronsUpDown, LogOut, Pencil, Settings, Trash2 } from '@lucide/svelte';
+	import { Camera, LogOut, Pencil, Settings, Trash2 } from '@lucide/svelte';
 	import { goto } from '$app/navigation';
 	import { logout } from '#lib/api.ts';
 	import { auth } from '#lib/auth.svelte.ts';
@@ -91,22 +91,24 @@
 <div bind:this={root} class="relative {className}">
 	<button
 		type="button"
-		class="flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2 text-left transition hover:bg-ink/5"
+		class="flex min-h-14 w-full items-center gap-3 rounded-2xl border border-line bg-surface px-3 py-2 text-left transition hover:bg-hover active:bg-hover"
 		aria-haspopup="menu"
 		aria-expanded={open}
 		onclick={() => (open = !open)}
 	>
 		<Avatar />
-		<span class="min-w-0 flex-1 truncate text-sm font-medium">{label}</span>
-		<ChevronsUpDown class="size-4 shrink-0 text-faint" />
+		<span class="min-w-0 flex-1">
+			<span class="block truncate text-sm font-semibold">{label}</span>
+			<span class="block truncate text-xs text-brand">Account and settings</span>
+		</span>
 	</button>
 
 	{#if open}
 		<div
 			role="menu"
-			class="absolute z-50 w-60 rounded-xl border border-line bg-surface p-1.5 shadow-xl {up
-				? 'bottom-full left-0 mb-2'
-				: 'top-full right-0 mt-2'}"
+			class="absolute left-0 z-50 w-60 rounded-xl border border-line bg-surface p-1.5 shadow-xl {up
+				? 'bottom-full mb-2'
+				: 'top-full mt-2'}"
 		>
 			<div class="px-3 py-2">
 				<p class="truncate text-sm font-semibold">{label}</p>

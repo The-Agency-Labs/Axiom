@@ -80,7 +80,7 @@ func TestStatsAndStreaks(t *testing.T) {
 	if err != nil || cur != 3 || longest != 4 {
 		t.Fatalf("streaks = %d, %d, %v", cur, longest, err)
 	}
-	start, end, err := env.Reading.DateRange(nil, nil)
+	start, end, err := env.Reading.DateRange(ctx, env.User, nil, nil)
 	if err != nil || end.Format("2006-01-02") != "2026-11-25" || start.Format("2006-01-02") != "2026-10-27" {
 		t.Fatalf("default range = %v %v %v", start, end, err)
 	}
@@ -106,15 +106,15 @@ func TestStatsAndStreaks(t *testing.T) {
 	}
 
 	later := time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC)
-	if _, _, err := env.Reading.DateRange(&end, &later); err != nil {
+	if _, _, err := env.Reading.DateRange(ctx, env.User, &end, &later); err != nil {
 		t.Errorf("equal start/end rejected: %v", err)
 	}
 	early := later.AddDate(0, 0, -4000)
-	if _, _, err := env.Reading.DateRange(&early, &later); !errors.Is(err, reading.ErrInvalid) {
+	if _, _, err := env.Reading.DateRange(ctx, env.User, &early, &later); !errors.Is(err, reading.ErrInvalid) {
 		t.Errorf("huge range accepted: %v", err)
 	}
 	next := later.AddDate(0, 0, 1)
-	if _, _, err := env.Reading.DateRange(&next, &later); !errors.Is(err, reading.ErrInvalid) {
+	if _, _, err := env.Reading.DateRange(ctx, env.User, &next, &later); !errors.Is(err, reading.ErrInvalid) {
 		t.Errorf("start after end accepted: %v", err)
 	}
 }

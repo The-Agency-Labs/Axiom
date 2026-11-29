@@ -22,7 +22,9 @@
 			</span>
 		{:else}
 			<RefreshCw class="size-4 shrink-0 {net.syncing ? 'animate-spin' : ''} text-brand" />
-			<span>Syncing {net.pending} change{net.pending === 1 ? '' : 's'}…</span>
+			<span>
+				{#if net.syncing}Syncing {net.pending} change{net.pending === 1 ? '' : 's'}…{:else}{net.pending} change{net.pending === 1 ? '' : 's'} waiting to sync{/if}
+			</span>
 		{/if}
 	</div>
 {/if}

@@ -17,7 +17,7 @@
 
 	async function load() {
 		const [, docs] = await Promise.all([
-			get<ReadingStats>('/reading/stats' + qs({ start: isoDaysAgo(6) }), (d) => (stats = d)).then((d) => (stats = d)),
+			get<ReadingStats>('/reading/stats' + qs({ start: isoDaysAgo(7) }), (d) => (stats = d)).then((d) => (stats = d)),
 			get<KindleDocument[]>('/reading/documents' + qs({ unlinked: true, suggestions: false })).catch(() => [])
 		]);
 		unlinked = docs.length;
@@ -59,7 +59,7 @@
 				]}
 			/>
 			{#if tab === 'log'}
-				<DailyLog {version} />
+				<DailyLog {version} today={stats?.end} />
 			{:else if tab === 'link'}
 				<LinkBooks onchanged={() => (version++, load())} />
 			{:else}

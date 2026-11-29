@@ -23,9 +23,12 @@ export function isoDaysAgo(n: number) {
 /** Parse YYYY-MM-DD as a local date (no timezone shift). */
 export const parseDay = (iso: string) => new Date(iso + 'T12:00:00');
 
-export function dayHeading(iso: string) {
-	if (iso === isoDaysAgo(0)) return 'Today';
-	if (iso === isoDaysAgo(1)) return 'Yesterday';
+/** "Today", "Yesterday" or the date. `today` is the reader's date, which may differ abroad. */
+export function dayHeading(iso: string, today = isoDaysAgo(0)) {
+	const before = parseDay(today);
+	before.setDate(before.getDate() - 1);
+	if (iso === today) return 'Today';
+	if (iso === isoDate(before)) return 'Yesterday';
 	return parseDay(iso).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
 }
 

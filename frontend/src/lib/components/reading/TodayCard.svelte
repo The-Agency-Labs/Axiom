@@ -2,14 +2,15 @@
 	import { BookOpen, Clock, Flame } from '@lucide/svelte';
 	import { minutesLabel } from '#lib/media.ts';
 	import type { ReadingStats } from '#lib/types.ts';
-	import { isoDaysAgo, parseDay } from './format.ts';
+	import { parseDay } from './format.ts';
 
 	let { stats }: { stats: ReadingStats } = $props();
 
 	const today = $derived(stats.today);
 	const week = $derived(stats.days.slice(-7));
 	const weekMax = $derived(Math.max(1, ...week.map((d) => d.pages + d.chapters)));
-	const todayIso = isoDaysAgo(0);
+	// The server's "today" follows the Kindle's clock.
+	const todayIso = $derived(stats.end);
 	// Tapping a day of the week shows its numbers; tapping it again returns to today.
 	let picked = $state<string | null>(null);
 	const shown = $derived(week.find((d) => d.date === picked) ?? today);

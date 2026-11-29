@@ -336,3 +336,46 @@ func TestSteamEndpoints(t *testing.T) {
 		t.Fatalf("sync: %d %v", code, res)
 	}
 }
+
+func TestSyncAll(t *testing.T) {
+	f := newImportFx(t)
+	running := func(method string) bool {
+		t.Helper()
+		code, body, _ := f.c.do(method, "/api/v1/sources/sync", nil, nil)
+		if code != 200 {
+			t.Fatalf("%s /sources/sync: %d %v", method, code, body)
+		}
+		return body["running"].(bool)
+	}
+	// Nothing is connected: nothing is queued.
+	if running("POST") || running("GET") {
+		t.Fatal("running with no source set up")
+	}
+
+	f.s.Config.JellyfinURL, f.s.Config.JellyfinKey = "http://jellyfin.invalid", "k"
+	f.s.Config.JellyfinUsers = []string{"alice"}
+	f.s.Config.AniListUsers = []string{"someone:" + "alice"}
+	if !running("POST") || !running("GET") {
+		t.Fatal("not running after the sources were set up")
+	}
+	// A second refresh while they are queued adds nothing.
+	running("POST")
+	for kind, want := range map[string]int{"jellyfin.sync": 1, "anilist.sync": 1, "steam.sync": 0} {
+		if got := f.jobCount(kind); got != want {
+			t.Errorf("%s jobs = %d, want %d", kind, got, want)
+		}
+	}
+	// Steam joins once it has a key and a saved id.
+	f.s.Config.SteamKey = "secret"
+	if err := f.s.integrations().Steam.SaveID(context.Background(), f.uid, "76561190000000000"); err != nil {
+		t.Fatal(err)
+	}
+	running("POST")
+	if got := f.jobCount("steam.sync"); got != 1 {
+		t.Errorf("steam.sync jobs = %d, want 1", got)
+	}
+	// Read-only tokens may not start syncs.
+	if code, _, _ := newClient(t, f.ts.URL).do("POST", "/api/v1/sources/sync", nil, f.token("read")); code != 403 {
+		t.Errorf("read token: %d", code)
+	}
+}

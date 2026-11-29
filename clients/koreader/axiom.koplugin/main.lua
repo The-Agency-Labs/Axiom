@@ -15,6 +15,11 @@ pages they start on, as KOReader lays the book out) so Axiom can show
 "Chapter 12: Page 214". It's sent when it changes: a new book, or a new
 layout after a font change.
 
+Each page is sent with the UTC offset the device was set to when it was
+read, so Axiom dates it by the clock you read it by. That works offline:
+the offset is noted as you read and goes up with the pages, however much
+later that is.
+
 Position sync is separate: use KOReader's built-in "Progress sync" pointed at
 <server>/kosync with your username and the same token as the password.
 --]]--
@@ -33,8 +38,10 @@ local T = require("ffi/util").template
 
 local SETTINGS_KEY = "axiom"
 -- Resend this much history each time, in case the statistics plugin flushed
--- rows after our last upload. The server ignores duplicates.
-local OVERLAP_SECONDS = 6 * 3600
+-- rows after our last upload, or the clock was set back for another time zone.
+-- The server ignores duplicates.
+local OVERLAP_SECONDS = 48 * 3600
+local MAX_ZONE_CHANGES = 200
 local MAX_ROWS_PER_REQUEST = 4000
 local TIMEOUT_SECONDS = 8
 
@@ -52,8 +59,17 @@ local function tailscale(action, wait)
     os.execute(TAILSCALE .. " " .. action .. " >/dev/null 2>&1" .. (wait and "" or " &"))
 end
 
+-- Minutes the device's clock was ahead of UTC at time t.
+local function utcOffset(t)
+    local localtime = os.date("*t", t)
+    local utc = os.date("!*t", t)
+    utc.isdst = localtime.isdst
+    return math.floor(os.difftime(os.time(localtime), os.time(utc)) / 60 + 0.5)
+end
+
 function Axiom:init()
     self.settings = G_reader_settings:readSetting(SETTINGS_KEY) or {}
+    self:noteZone()
     self.ui.menu:registerToMainMenu(self)
     if self.settings.tailscale ~= false then
         tailscale("start")  -- no-op if it's already running
@@ -68,6 +84,34 @@ end
 
 function Axiom:save()
     G_reader_settings:saveSetting(SETTINGS_KEY, self.settings)
+end
+
+-- Keep a history of the device's UTC offset: pages are uploaded later, maybe
+-- after the time zone has changed again, and each needs the offset of its time.
+function Axiom:noteZone()
+    local now = os.time()
+    local offset = utcOffset(now)
+    local last = self.settings.zones and self.settings.zones[#self.settings.zones]
+    if last and last.offset == offset then return end
+    self:reload()
+    local zones = self.settings.zones or {}
+    last = zones[#zones]
+    if not last or last.offset ~= offset then
+        table.insert(zones, { since = now, offset = offset })
+        if #zones > MAX_ZONE_CHANGES then table.remove(zones, 1) end
+        self.settings.zones = zones
+        self:save()
+    end
+end
+
+-- The offset in force at time t, or nil for reading older than the history
+-- (Axiom then dates it in your home time zone).
+function Axiom:offsetAt(t)
+    local zones = self.settings.zones or {}
+    for i = #zones, 1, -1 do
+        -- A few seconds' grace: a change is noted just as its first page opens.
+        if zones[i].since <= t + 5 then return zones[i].offset end
+    end
 end
 
 function Axiom:isConfigured()
@@ -95,12 +139,16 @@ end
 function Axiom:readRows(since)
     local SQ3 = require("lua-ljsqlite3/init")
     local db_path = DataStorage:getSettingsDir() .. "/statistics.sqlite3"
-    local ok, conn = pcall(SQ3.open, db_path)
-    if not ok or not conn then
-        logger.warn("axiom: cannot open", db_path)
-        return nil
-    end
+    local conn = SQ3.open(db_path)
+    -- The statistics plugin may be writing, so any step can fail: close the
+    -- database either way.
+    local ok, books, max_time, count = pcall(self.queryRows, self, conn, since)
+    pcall(conn.close, conn)
+    if not ok then error(books, 0) end
+    return books, max_time, count
+end
 
+function Axiom:queryRows(conn, since)
     local books = {}
     local order = {}
     local max_time = since
@@ -135,13 +183,13 @@ function Axiom:readRows(since)
             start_time = start_time,
             duration = tonumber(row[7]),
             total_pages = tonumber(row[8]),
+            utc_offset = self:offsetAt(start_time),
         })
         if start_time > max_time then max_time = start_time end
         count = count + 1
         row = stmt:step()
     end
     stmt:close()
-    conn:close()
     return order, max_time, count
 end
 
@@ -264,21 +312,39 @@ function Axiom:sync(reason, interactive)
     end
 
     self.syncing = true
+    local ok, result = pcall(self.upload, self, reason, interactive)
+    -- Whatever happened, the next sync must be able to run.
+    self.syncing = false
+    if ok then return result end
+    logger.warn("axiom: sync failed (" .. reason .. ")", result)
     self:reload()
+    -- Without the "file:line:" in front, so the reason fits on screen.
+    local why = tostring(result):gsub("^.-:%d+: ", ""):sub(1, 60)
+    self.settings.last_error = T(_("%1 at %2"), why, os.date("%Y-%m-%d %H:%M"))
+    self:save()
+    if interactive then
+        UIManager:show(InfoMessage:new{ text = T(_("Sync failed: %1"), why) })
+    end
+    return 0
+end
+
+function Axiom:upload(reason, interactive)
+    self:reload()
+    self:noteZone()
     self:flushStatistics()
     local total = 0
     local watermark = tonumber(self.settings.watermark) or 0
-    local since = math.max(0, watermark - OVERLAP_SECONDS)
+    -- A watermark ahead of the clock means the clock was set back.
+    local since = math.max(0, math.min(watermark, os.time()) - OVERLAP_SECONDS)
     local device = self.settings.device_name or "KOReader"
 
     while true do
         local books, max_time, count = self:readRows(since)
-        if not books or count == 0 then break end
+        if count == 0 then break end
 
         local ok, code, body = pcall(self.post, self, "/api/v1/reading/koreader",
             json.encode({ device = device, books = books }))
         if not ok or code ~= 200 then
-            self.syncing = false
             if ok and code == nil then
                 -- Server not reachable yet (Wi-Fi or Tailscale still coming
                 -- up, e.g. right after KOReader starts): not an error, retry.
@@ -316,7 +382,6 @@ function Axiom:sync(reason, interactive)
     self.settings.last_sync = os.date("%Y-%m-%d %H:%M")
     self.settings.last_error = nil
     self:save()
-    self.syncing = false
     logger.info("axiom: synced", total, "rows (" .. reason .. ")")
     if interactive then
         UIManager:show(InfoMessage:new{ text = T(_("Synced %1 page views."), total) })
@@ -326,9 +391,15 @@ end
 
 -- Events --------------------------------------------------------------------
 
-function Axiom:onSuspend() self:sync("suspend") end
+function Axiom:onPageUpdate() self:noteZone() end
+
+function Axiom:onSuspend()
+    self:noteZone()
+    self:sync("suspend")
+end
 function Axiom:onReaderReady()
     -- A book was opened: keep its chapters, send them soon (layout settled).
+    self:noteZone()
     UIManager:scheduleIn(5, function()
         self:captureTOC()
         self:sync("open")
@@ -345,6 +416,7 @@ function Axiom:onExit()
     end
 end
 function Axiom:onResume()
+    self:noteZone()
     -- Wi-Fi usually needs a few seconds after wake.
     UIManager:scheduleIn(15, function() self:sync("resume") end)
 end
@@ -415,6 +487,16 @@ function Axiom:addToMainMenu(menu_items)
             {
                 text_func = function()
                     return self.settings.toc_status or _("Chapters: not sent yet (open a book)")
+                end,
+                enabled_func = function() return false end,
+            },
+            {
+                text_func = function()
+                    local offset = utcOffset(os.time())
+                    local sign = offset < 0 and "-" or "+"
+                    offset = math.abs(offset)
+                    return T(_("Reading dated at UTC%1"),
+                        string.format("%s%02d:%02d", sign, math.floor(offset / 60), offset % 60))
                 end,
                 enabled_func = function() return false end,
             },

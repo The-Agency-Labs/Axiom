@@ -734,6 +734,13 @@ func TestLibraryScoreClearAndMovieRewatch(t *testing.T) {
 	if libraryNum(re["id"]) == mid || re["status"] != "Completed" {
 		t.Fatalf("rewatch should start a new completed run: %v", re)
 	}
+	// The earlier run can no longer be edited: the change would land on the new one.
+	code, body = le.post("/api/v1/library", map[string]any{"media_type": "movie", "instance_id": mid, "notes": "stale"})
+	le.expect(code, 409, body, "edit an earlier run")
+	code, body = le.get(fmt.Sprintf("/api/v1/library/movie/%d?include_metadata=false", libraryNum(re["id"])))
+	if m := le.expect(code, 200, body, "current run"); m["notes"] == "stale" {
+		t.Errorf("the stale edit reached the current run: %v", m)
+	}
 	if code, _ := le.post(fmt.Sprintf("/api/v1/library/movie/%d/watches", mid), map[string]any{"watched_at": "yesterday"}); code != 422 {
 		t.Errorf("bad date: %d", code)
 	}

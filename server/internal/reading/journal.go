@@ -38,14 +38,13 @@ type JournalDay struct {
 }
 
 // Journal returns the reading log for local days start..end inclusive,
-// newest day first: sessions merged per day (in the service's zone) and per
+// newest day first: sessions merged per reading day and per
 // book. A book is its linked item, else its document (merged duplicates
 // roll up to the document they were merged into), else the session title.
 // Days without reading are left out; within a day books are listed in the
 // order they were first picked up that day.
 func (s *Service) Journal(ctx context.Context, userID int64, start, end time.Time) ([]JournalDay, error) {
-	from, to := bounds(start, end)
-	rows, err := s.Q.ListReadingSessions(ctx, db.ListReadingSessionsParams{UserID: userID, FromTs: from, ToTs: to, MaxRows: 1_000_000})
+	rows, home, err := s.sessionsAround(ctx, userID, start, end)
 	if err != nil {
 		return nil, err
 	}
@@ -60,7 +59,10 @@ func (s *Service) Journal(ctx context.Context, userID int64, start, end time.Tim
 	items := map[int64]struct{ title, image string }{}
 	for _, r := range rows {
 		ss := r.ReadingSession
-		day := s.localDay(ss.StartedAt).Format("2006-01-02")
+		day := dayOf(ss.StartedAt, ss.UtcOffset, home)
+		if day < start.Format(dayLayout) || day > end.Format(dayLayout) {
+			continue
+		}
 		var docID int64
 		if r.EffectiveDocumentID > 0 {
 			docID = r.EffectiveDocumentID

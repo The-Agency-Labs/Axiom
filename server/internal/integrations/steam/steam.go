@@ -18,6 +18,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/the-agency-labs/axiom/server/internal/catalog"
@@ -59,6 +60,8 @@ type Importer struct {
 	Key     string
 	BaseURL string
 	Now     func() time.Time
+
+	syncing sync.Mutex // held by one Sync at a time
 }
 
 // New builds an importer. base performs the Steam calls; key is STEAM_API_KEY.
@@ -315,6 +318,9 @@ func (im *Importer) SavedID(ctx context.Context, userID int64) (string, bool) {
 // Sync imports the saved Steam library of a user: it resolves a vanity name
 // (and saves the resolved id), imports, and records the Sources status.
 func (im *Importer) Sync(ctx context.Context, userID int64) (*Result, error) {
+	// The scheduled and the on-demand sync must not import the same games at once.
+	im.syncing.Lock()
+	defer im.syncing.Unlock()
 	saved, ok := im.SavedID(ctx, userID)
 	if !ok {
 		return nil, ErrNoSteamID

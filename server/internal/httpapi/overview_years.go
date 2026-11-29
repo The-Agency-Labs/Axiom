@@ -11,6 +11,7 @@ import (
 	"github.com/the-agency-labs/axiom/server/internal/catalog"
 	"github.com/the-agency-labs/axiom/server/internal/db"
 	"github.com/the-agency-labs/axiom/server/internal/library"
+	"github.com/the-agency-labs/axiom/server/internal/reading"
 )
 
 // overviewKindOrder lists kinds the way the year views walk them.
@@ -47,9 +48,14 @@ func (s *Server) overviewYears(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	reader := s.readingService()
+	home, err := reader.Home(r.Context(), u.ID)
+	if err != nil {
+		return nil, err
+	}
 	for _, ss := range sessions {
-		if t, ok := overviewTime(ss.StartedAt, loc); ok {
-			seen[t.Year()] = true
+		if y, ok := reading.Year(ss, home); ok {
+			seen[y] = true
 		}
 	}
 	years := make([]int, 0, len(seen))
@@ -366,7 +372,7 @@ func (s *Server) overviewReadingSection(ctx context.Context, userID int64, year 
 	if last.Before(first) {
 		return nil, nil
 	}
-	days, err := s.overviewDailyStats(ctx, userID, first, last, loc)
+	days, err := s.overviewDailyStats(ctx, userID, first, last)
 	if err != nil {
 		return nil, err
 	}

@@ -60,6 +60,7 @@ type Deps struct {
 // Service processes Jellyfin events and runs the history import.
 type Service struct {
 	Deps
+	syncing sync.Mutex // held by one history sync at a time
 }
 
 // New returns a Service; Now defaults to the wall clock.

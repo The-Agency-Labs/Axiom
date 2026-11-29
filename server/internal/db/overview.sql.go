@@ -11,7 +11,7 @@ import (
 )
 
 const getLastItemReadingSession = `-- name: GetLastItemReadingSession :one
-SELECT id, user_id, source, document_id, item_id, title, started_at, ended_at, duration_seconds, pages_read, start_page, end_page, chapters_read, device FROM reading_sessions WHERE user_id = ? AND item_id = ? ORDER BY started_at DESC, id DESC LIMIT 1
+SELECT id, user_id, source, document_id, item_id, title, started_at, ended_at, duration_seconds, pages_read, start_page, end_page, chapters_read, device, utc_offset FROM reading_sessions WHERE user_id = ? AND item_id = ? ORDER BY started_at DESC, id DESC LIMIT 1
 `
 
 type GetLastItemReadingSessionParams struct {
@@ -37,12 +37,13 @@ func (q *Queries) GetLastItemReadingSession(ctx context.Context, arg GetLastItem
 		&i.EndPage,
 		&i.ChaptersRead,
 		&i.Device,
+		&i.UtcOffset,
 	)
 	return i, err
 }
 
 const getLastReadingSession = `-- name: GetLastReadingSession :one
-SELECT id, user_id, source, document_id, item_id, title, started_at, ended_at, duration_seconds, pages_read, start_page, end_page, chapters_read, device FROM reading_sessions WHERE user_id = ? ORDER BY started_at DESC, id DESC LIMIT 1
+SELECT id, user_id, source, document_id, item_id, title, started_at, ended_at, duration_seconds, pages_read, start_page, end_page, chapters_read, device, utc_offset FROM reading_sessions WHERE user_id = ? ORDER BY started_at DESC, id DESC LIMIT 1
 `
 
 func (q *Queries) GetLastReadingSession(ctx context.Context, userID int64) (ReadingSession, error) {
@@ -63,6 +64,7 @@ func (q *Queries) GetLastReadingSession(ctx context.Context, userID int64) (Read
 		&i.EndPage,
 		&i.ChaptersRead,
 		&i.Device,
+		&i.UtcOffset,
 	)
 	return i, err
 }
@@ -151,7 +153,7 @@ func (q *Queries) ListUserProgressEvents(ctx context.Context, userID int64) ([]L
 }
 
 const listUserReadingSessions = `-- name: ListUserReadingSessions :many
-SELECT id, user_id, source, document_id, item_id, title, started_at, ended_at, duration_seconds, pages_read, start_page, end_page, chapters_read, device FROM reading_sessions
+SELECT id, user_id, source, document_id, item_id, title, started_at, ended_at, duration_seconds, pages_read, start_page, end_page, chapters_read, device, utc_offset FROM reading_sessions
 WHERE reading_sessions.user_id = ?1 AND started_at >= ?2 AND started_at < ?3
   AND (document_id IS NULL OR document_id NOT IN (SELECT id FROM reading_documents WHERE ignored = 1))
 ORDER BY started_at, id
@@ -188,6 +190,7 @@ func (q *Queries) ListUserReadingSessions(ctx context.Context, arg ListUserReadi
 			&i.EndPage,
 			&i.ChaptersRead,
 			&i.Device,
+			&i.UtcOffset,
 		); err != nil {
 			return nil, err
 		}

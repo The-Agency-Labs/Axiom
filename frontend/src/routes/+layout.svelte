@@ -2,14 +2,14 @@
 	import '../app.css';
 	import { afterNavigate, beforeNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { tick } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import { auth, refreshAuth } from '#lib/auth.svelte.ts';
 	import Nav from '#lib/components/Nav.svelte';
 	import OverrideDialog from '#lib/components/OverrideDialog.svelte';
 	import TopBar from '#lib/components/TopBar.svelte';
-	import { initOffline } from '#lib/offline.svelte.ts';
+	import { initOffline, syncQueue } from '#lib/offline.svelte.ts';
 	import { loadSettings } from '#lib/settings.svelte.ts';
-	import { initTheme } from '#lib/theme.svelte.ts';
+	import { syncOnLoad } from '#lib/sync.ts';
 	import OfflineBanner from '#lib/ui/OfflineBanner.svelte';
 	import Toast from '#lib/ui/Toast.svelte';
 
@@ -18,7 +18,6 @@
 	const isLogin = $derived(page.url.pathname === '/login');
 
 	$effect(() => {
-		initTheme();
 		initOffline();
 	});
 
@@ -32,6 +31,16 @@
 
 	$effect(() => {
 		if (auth.username) loadSettings();
+	});
+
+	// Queued changes are sent once we know who is signed in (at launch, or after signing in again).
+	$effect(() => {
+		if (auth.username) untrack(() => void syncQueue());
+	});
+
+	// Loading or reloading the app syncs every connected app.
+	$effect(() => {
+		if (auth.username) syncOnLoad();
 	});
 
 	// --- Per-tab scroll restoration -------------------------------------------------------------

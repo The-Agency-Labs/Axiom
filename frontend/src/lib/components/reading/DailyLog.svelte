@@ -9,7 +9,7 @@
 	import type { JournalDay } from './types.ts';
 
 	/** Bump `version` to reload from scratch (after linking a book, pull-to-refresh). */
-	let { version = 0 }: { version?: number } = $props();
+	let { version = 0, today }: { version?: number; today?: string } = $props();
 
 	const CHUNK = 30; // days per request
 	let days = $state<JournalDay[]>([]);
@@ -26,7 +26,8 @@
 		loading = true;
 		const gen = generation;
 		try {
-			const end = isoDaysAgo(offset);
+			// The first range reaches to tomorrow: the Kindle's date can be ahead of this device's.
+			const end = isoDaysAgo(offset || -1);
 			const start = isoDaysAgo(offset + CHUNK - 1);
 			const chunk = await get<JournalDay[]>('/reading/days' + qs({ start, end }));
 			if (gen !== generation) return;
@@ -82,9 +83,9 @@
 {:else}
 	<div class="space-y-6">
 		{#each days as day (day.date)}
-			<section aria-label={dayHeading(day.date)}>
+			<section aria-label={dayHeading(day.date, today)}>
 				<header class="mb-2 flex items-baseline justify-between gap-3 px-1">
-					<h3 class="text-[0.9375rem] font-semibold">{dayHeading(day.date)}</h3>
+					<h3 class="text-[0.9375rem] font-semibold">{dayHeading(day.date, today)}</h3>
 					<!-- Day totals only add something when there is more than one book. -->
 					{#if day.books.length > 1}
 						<p class="text-[0.8125rem] text-muted tabular-nums">

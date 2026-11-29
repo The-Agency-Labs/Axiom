@@ -28,7 +28,7 @@ func (s *Server) readingDateRange(r *http.Request, svc *reading.Service) (time.T
 		}
 		*dst = &t
 	}
-	return svc.DateRange(start, end)
+	return svc.DateRange(r.Context(), auth.User(r.Context()).ID, start, end)
 }
 
 type readingPageStatIn struct {
@@ -36,6 +36,7 @@ type readingPageStatIn struct {
 	StartTime  *int64 `json:"start_time"`
 	Duration   *int64 `json:"duration"`
 	TotalPages *int64 `json:"total_pages"`
+	UTCOffset  *int64 `json:"utc_offset"`
 }
 
 type readingBookIn struct {
@@ -68,7 +69,7 @@ func (s *Server) readingUploadKOReader(w http.ResponseWriter, r *http.Request) (
 			if st.Page == nil || st.StartTime == nil || st.Duration == nil {
 				return nil, Errorf(http.StatusUnprocessableEntity, "page, start_time and duration are required")
 			}
-			kb.PageStats = append(kb.PageStats, reading.PageStat{Page: *st.Page, StartTime: *st.StartTime, Duration: *st.Duration, TotalPages: st.TotalPages})
+			kb.PageStats = append(kb.PageStats, reading.PageStat{Page: *st.Page, StartTime: *st.StartTime, Duration: *st.Duration, TotalPages: st.TotalPages, UTCOffset: st.UTCOffset})
 		}
 		books = append(books, kb)
 	}
@@ -108,7 +109,11 @@ func (s *Server) readingStats(w http.ResponseWriter, r *http.Request) (any, erro
 	if err != nil {
 		return nil, err
 	}
-	today := svc.Today().Format("2006-01-02")
+	now, err := svc.Today(r.Context(), userID)
+	if err != nil {
+		return nil, err
+	}
+	today := now.Format("2006-01-02")
 	var todayRow *reading.Day
 	var pages, chapters, seconds, sessions, daysRead int64
 	for i, d := range days {
@@ -161,7 +166,7 @@ func (s *Server) readingListSessions(w http.ResponseWriter, r *http.Request) (an
 }
 
 // readingParseTime accepts ISO 8601 as pydantic does: with an offset or Z, or
-// without (then in the server's zone).
+// without (then in loc).
 func readingParseTime(v string, loc *time.Location) (time.Time, bool) {
 	for _, layout := range []string{time.RFC3339Nano, "2006-01-02T15:04:05.999999999", "2006-01-02 15:04:05.999999999", "2006-01-02"} {
 		var t time.Time
@@ -198,8 +203,12 @@ func (s *Server) readingCreateSession(w http.ResponseWriter, r *http.Request) (a
 	if in.StartedAt == nil || in.EndedAt == nil {
 		return nil, Errorf(http.StatusUnprocessableEntity, "started_at and ended_at are required")
 	}
-	started, ok1 := readingParseTime(*in.StartedAt, svc.Loc)
-	ended, ok2 := readingParseTime(*in.EndedAt, svc.Loc)
+	home, err := svc.Home(r.Context(), auth.User(r.Context()).ID)
+	if err != nil {
+		return nil, err
+	}
+	started, ok1 := readingParseTime(*in.StartedAt, home)
+	ended, ok2 := readingParseTime(*in.EndedAt, home)
 	if !ok1 || !ok2 {
 		return nil, Errorf(http.StatusUnprocessableEntity, "started_at and ended_at must be ISO 8601 datetimes")
 	}

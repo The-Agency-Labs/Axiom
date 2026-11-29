@@ -248,6 +248,16 @@ func (s *Service) SyncUser(ctx context.Context, u db.User, full bool) (string, e
 	return s.syncUser(ctx, u, m[u.ID], full)
 }
 
+// Syncs reports whether a sync has anything to read for the user: the server
+// is configured and a Jellyfin user is mapped to the account.
+func (s *Service) Syncs(ctx context.Context, userID int64) (bool, error) {
+	if !s.Configured() {
+		return false, nil
+	}
+	m, err := s.mapped(ctx)
+	return len(m[userID]) > 0, err
+}
+
 func (s *Service) markerKey(userID int64, index int, jfUser string) string {
 	if index == 0 {
 		return fmt.Sprintf("jellyfin:%d:last_played", userID)
@@ -256,6 +266,9 @@ func (s *Service) markerKey(userID int64, index int, jfUser string) string {
 }
 
 func (s *Service) syncUser(ctx context.Context, u db.User, jfUsers []string, full bool) (string, error) {
+	// The scheduled and the on-demand sync must not import the same plays at once.
+	s.syncing.Lock()
+	defer s.syncing.Unlock()
 	st := Status{Name: "jellyfin", Counts: map[string]int{"Episode": 0, "Movie": 0}, Failures: []string{}}
 	finish := func(msg string, ok bool) (string, error) {
 		st.LastRun = s.Now().UTC().Format(time.RFC3339)

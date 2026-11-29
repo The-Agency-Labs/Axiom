@@ -94,12 +94,16 @@ func (s *Server) overviewSummary(r *http.Request) (any, error) {
 		recent[i] = c.entry
 	}
 
-	today := now.In(loc)
-	week, err := s.overviewDailyStats(ctx, u.ID, today.AddDate(0, 0, -6), today, loc)
+	reader := s.readingService()
+	today, err := reader.Today(ctx, u.ID)
 	if err != nil {
 		return nil, err
 	}
-	current, longest, err := s.overviewStreaks(ctx, u.ID, today, loc)
+	week, err := s.overviewDailyStats(ctx, u.ID, today.AddDate(0, 0, -6), today)
+	if err != nil {
+		return nil, err
+	}
+	current, longest, err := reader.Streaks(ctx, u.ID)
 	if err != nil {
 		return nil, err
 	}

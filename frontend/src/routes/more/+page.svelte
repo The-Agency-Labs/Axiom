@@ -5,8 +5,6 @@
 		UsersRound
 	} from '@lucide/svelte';
 	import ProfileMenu from '#lib/components/ProfileMenu.svelte';
-	import ThemeToggle from '#lib/components/ThemeToggle.svelte';
-	import { net } from '#lib/offline.svelte.ts';
 	import { ListRow } from '#lib/ui/index.ts';
 
 	const groups = [
@@ -23,14 +21,8 @@
 
 <svelte:head><title>More · Axiom</title></svelte:head>
 
-<header class="mb-6 flex items-center justify-between gap-3">
-	<div class="min-w-0 flex-1">
-		<ProfileMenu class="max-w-72" />
-		<p class="mt-1 px-2 text-sm text-muted">
-			{#if net.pending > 0}{net.pending} change{net.pending === 1 ? '' : 's'} waiting to sync{:else}All changes saved{/if}
-		</p>
-	</div>
-	<ThemeToggle />
+<header class="mb-6">
+	<ProfileMenu />
 </header>
 
 {#each groups as group (group.title)}

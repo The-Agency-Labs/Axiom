@@ -89,8 +89,8 @@
 
 	async function load() {
 		if (view === 'seasonal') {
-			seasons = null;
-			titles = null;
+			seasons = null; // the effect above reads the list again
+			if (picked_season) await loadTitles(picked_season);
 			return;
 		}
 		const { start, end } = range();

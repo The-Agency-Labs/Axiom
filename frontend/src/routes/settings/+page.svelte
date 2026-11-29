@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { ChevronLeft, Globe, Palette, Plug } from '@lucide/svelte';
+	import { ChevronLeft, Globe, Plug } from '@lucide/svelte';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
@@ -11,7 +11,6 @@
 	import TokensCard from '#lib/components/settings/TokensCard.svelte';
 	import UsersCard from '#lib/components/settings/UsersCard.svelte';
 	import { loadSettings, saveSettings, settings } from '#lib/settings.svelte.ts';
-	import { setTheme, theme, type ThemePref } from '#lib/theme.svelte.ts';
 	import { toast } from '#lib/toast.svelte.ts';
 	import { Button, Card, EmptyState, Skeleton, Tabs } from '#lib/ui/index.ts';
 
@@ -31,8 +30,6 @@
 	function pickTab(v: string) {
 		goto(v === 'general' ? '/settings' : `/settings?tab=${v}`, { replaceState: true });
 	}
-
-	let themePref = $state<string>(theme.pref);
 
 	const zones = $derived.by(() => {
 		try {
@@ -79,23 +76,9 @@
 
 	<div class="max-w-2xl space-y-4">
 		{#if tab === 'general'}
-			<Card title="Appearance" icon={Palette}>
-				<Tabs
-					label="Theme"
-					full
-					bind:value={themePref}
-					options={[
-						{ value: 'system', label: 'System' },
-						{ value: 'light', label: 'Light' },
-						{ value: 'dark', label: 'Dark' }
-					]}
-					onchange={(v) => setTheme(v as ThemePref)}
-				/>
-			</Card>
-
 			<MediaTypesCard />
 
-			<Card title="Time zone" description="Used for air dates, the calendar feed and daily rollover." icon={Globe}>
+			<Card title="Time zone" description="Used for air dates, the calendar feed and daily rollover. Reading days follow your Kindle's clock when it reports it." icon={Globe}>
 				<form onsubmit={saveTimezone} class="space-y-3">
 					<input
 						class="input"

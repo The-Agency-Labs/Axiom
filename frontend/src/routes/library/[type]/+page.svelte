@@ -268,7 +268,7 @@
 		{#snippet actions()}<Button href="/library" variant="primary">Back to Library</Button>{/snippet}
 	</EmptyState>
 {:else}
-	<PullToRefresh onrefresh={() => load()}>
+	<PullToRefresh onrefresh={() => Promise.all([load(), seasonView && loadSeasons()])}>
 		<header class="flex items-center gap-3">
 			<span
 				class="grid size-10 shrink-0 place-items-center rounded-xl"

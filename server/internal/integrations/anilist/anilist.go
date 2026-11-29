@@ -23,6 +23,7 @@ import (
 	"log/slog"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/the-agency-labs/axiom/server/internal/catalog"
@@ -153,6 +154,8 @@ type Importer struct {
 	// Now and Loc are the clock and the zone dates are read in (default UTC).
 	Now func() time.Time
 	Loc *time.Location
+
+	syncing sync.Mutex // held by one Sync at a time
 }
 
 // New builds an importer on a catalog and library. users is ANILIST_USERS.
@@ -840,6 +843,11 @@ type SyncOptions struct {
 // incremental marker (SinceLast), imports, advances the marker and records
 // the Sources status. A dry run does none of the last two.
 func (im *Importer) Sync(ctx context.Context, userID int64, username string, opts SyncOptions) (*Result, error) {
+	// The scheduled and the on-demand sync must not import the same entries at once.
+	if !opts.DryRun {
+		im.syncing.Lock()
+		defer im.syncing.Unlock()
+	}
 	run := Options{DryRun: opts.DryRun}
 	if opts.SinceLast {
 		run.Since = im.Marker(ctx, userID)

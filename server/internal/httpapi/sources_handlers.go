@@ -8,6 +8,7 @@ import (
 	"github.com/the-agency-labs/axiom/server/internal/integrations"
 	"github.com/the-agency-labs/axiom/server/internal/integrations/anilist"
 	"github.com/the-agency-labs/axiom/server/internal/integrations/goodreads"
+	"github.com/the-agency-labs/axiom/server/internal/integrations/jellyfin"
 	"github.com/the-agency-labs/axiom/server/internal/integrations/mal"
 	"github.com/the-agency-labs/axiom/server/internal/integrations/sourcestatus"
 	"github.com/the-agency-labs/axiom/server/internal/integrations/steam"
@@ -18,6 +19,58 @@ func (s *Server) integrations() *integrations.Suite {
 	return integrations.New(integrations.Deps{
 		Config: s.Config, Queries: s.Queries, Catalog: s.Catalog, Library: s.Library, Cache: s.Cache,
 	})
+}
+
+// syncKinds are the one-off jobs that pull from a connected app. The rest push
+// to us (the Jellyfin webhook, KOReader) or are one-time imports (MAL, Goodreads).
+var syncKinds = []string{jellyfin.JobSync, anilist.SourceName + ".sync", steam.JobKind}
+
+// syncAllRoutes registers the refresh of every connected app, which the web app
+// runs when it is reloaded or pulled to refresh.
+func (s *Server) syncAllRoutes(mux *http.ServeMux) {
+	// POST /sources/sync: queues an incremental sync of each source set up for the
+	// user, unless one is already on its way. Returns {"running"}.
+	mux.Handle("POST /api/v1/sources/sync", auth.RequireWrite(JSON(func(w http.ResponseWriter, r *http.Request) (any, error) {
+		ctx := r.Context()
+		user := auth.User(ctx)
+		suite := s.integrations()
+		jf := jellyfin.NewService(s.DB, s.Queries, s.Config, s.Catalog, s.Library, s.Cache, s.Jobs)
+		useJellyfin, err := jf.Syncs(ctx, user.ID)
+		if err != nil {
+			return nil, err
+		}
+		_, useAniList := suite.AniList.AniListName(user.Username)
+		_, useSteam := suite.Steam.SavedID(ctx, user.ID)
+		// In the order of syncKinds.
+		use := []bool{useJellyfin, useAniList, useSteam && s.Config.SteamKey != ""}
+		running := false
+		for i, kind := range syncKinds {
+			if !use[i] {
+				continue
+			}
+			running = true
+			active, err := s.Jobs.Active(ctx, user.ID, kind)
+			if err != nil {
+				return nil, err
+			}
+			if active {
+				continue
+			}
+			if _, err := s.Jobs.Enqueue(ctx, kind, user.ID, map[string]bool{"full": false}); err != nil {
+				return nil, err
+			}
+		}
+		return map[string]bool{"running": running}, nil
+	})))
+
+	// GET /sources/sync: whether any of those syncs is still going.
+	mux.Handle("GET /api/v1/sources/sync", auth.Require(JSON(func(w http.ResponseWriter, r *http.Request) (any, error) {
+		running, err := s.Jobs.Active(r.Context(), auth.User(r.Context()).ID, syncKinds...)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]bool{"running": running}, nil
+	})))
 }
 
 // sourceInfo is one entry of GET /sources.
@@ -54,6 +107,8 @@ func (s *Server) sourcesRoutes(mux *http.ServeMux) {
 		}
 		return sources, nil
 	})))
+
+	s.syncAllRoutes(mux)
 
 	// POST /sources/anilist/sync: re-reads the whole AniList list in the background and
 	// returns {"job_id"}. With dry_run=1 it runs now and returns what would change, writing nothing.

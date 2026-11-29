@@ -51,12 +51,20 @@
 
 	const base = $derived(`/library/${kind}/${entry?.id}`);
 
+	/**
+	 * The title's current entry. The `?e=` hint may name an earlier run, which can't be edited, so it
+	 * only stands in when this address finds nothing or the lookup can't be made.
+	 */
 	async function findEntryId(): Promise<number | null> {
-		if (hint) return hint;
-		const found = await get<{ id: number | null }>(
-			'/library/find' + qs({ media_type: kind, source, media_id: mediaId })
-		);
-		return found.id;
+		try {
+			const found = await get<{ id: number | null }>(
+				'/library/find' + qs({ media_type: kind, source, media_id: mediaId })
+			);
+			return found.id ?? hint;
+		} catch (e) {
+			if (hint) return hint;
+			throw e;
+		}
 	}
 
 	async function fetchEntry(id: number): Promise<EntryDetail | null> {
@@ -92,13 +100,8 @@
 			.finally(() => key === loadedFor && (mdLoading = false));
 
 		try {
-			let id = await findEntryId();
-			let found = id ? await fetchEntry(id) : null;
-			if (!found && hint) {
-				// The hint was stale (entry deleted, or another user's link): look it up properly.
-				id = (await get<{ id: number | null }>('/library/find' + qs({ media_type: kind, source, media_id: mediaId }))).id;
-				found = id ? await fetchEntry(id) : null;
-			}
+			const id = await findEntryId();
+			const found = id ? await fetchEntry(id) : null;
 			if (key !== loadedFor) return;
 			entry = found;
 			if (hasEpisodes(kind, source)) {
@@ -127,7 +130,8 @@
 	async function refreshEntry() {
 		if (!entry) return;
 		try {
-			const next = await fetchEntry(entry.id);
+			// A rewatch starts a new run: follow it.
+			const next = await fetchEntry((await findEntryId()) ?? entry.id);
 			if (next) entry = next;
 		} catch {
 			/* keep what we have */

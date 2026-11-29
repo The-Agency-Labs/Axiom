@@ -183,6 +183,7 @@ type PageEvent struct {
 	StartTime       string        `json:"start_time"`
 	DurationSeconds int64         `json:"duration_seconds"`
 	TotalPages      sql.NullInt64 `json:"total_pages"`
+	UtcOffset       sql.NullInt64 `json:"utc_offset"`
 }
 
 type Person struct {
@@ -241,6 +242,7 @@ type ReadingSession struct {
 	EndPage         sql.NullInt64 `json:"end_page"`
 	ChaptersRead    int64         `json:"chapters_read"`
 	Device          string        `json:"device"`
+	UtcOffset       sql.NullInt64 `json:"utc_offset"`
 }
 
 type Release struct {

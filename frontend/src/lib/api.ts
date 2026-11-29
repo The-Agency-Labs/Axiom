@@ -32,6 +32,10 @@ export const isNetworkError = (e: unknown) => e instanceof TypeError;
 
 type Method = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
 
+let freshUntil = 0;
+/** For the next few seconds, reads go to the server even when a saved answer exists. */
+export const readFresh = () => (freshUntil = Date.now() + 5000);
+
 async function request<T>(method: Method, path: string, body?: unknown, retried = false, overridden = false): Promise<T> {
 	const headers: Record<string, string> = { Accept: 'application/json' };
 	const isForm = typeof FormData !== 'undefined' && body instanceof FormData;
@@ -40,6 +44,7 @@ async function request<T>(method: Method, path: string, body?: unknown, retried 
 		if (!csrfToken) await session();
 		headers['X-CSRFToken'] = csrfToken;
 	}
+	if (method === 'GET' && Date.now() < freshUntil) headers['X-Axiom-Fresh'] = '1';
 	if (overridden) headers['X-Axiom-Override'] = '1';
 	const response = await fetch(`/api/v1${path}`, {
 		method,

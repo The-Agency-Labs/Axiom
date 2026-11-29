@@ -1,22 +1,37 @@
 <script lang="ts">
 	import { ArrowDown, LoaderCircle } from '@lucide/svelte';
-	import type { Snippet } from 'svelte';
+	import { onMount, type Snippet } from 'svelte';
+	import { onLoadSynced, syncSources } from '#lib/sync.ts';
 
 	/**
-	 * Pull-to-refresh for touch screens: pull down from the top of the page, release past the threshold
-	 * and `onrefresh` runs (return a promise; the spinner stays until it settles). No effect with a mouse
-	 * or when the page is scrolled.
+	 * Pull-to-refresh for touch screens: pull down from the top of the page, release past the threshold,
+	 * every connected app is synced and then `onrefresh` runs (return a promise; the spinner stays until
+	 * it settles). A slow sync lets go of the spinner and runs `onrefresh` again when it finishes.
+	 * No effect with a mouse or when the page is scrolled.
+	 * `onrefresh` also runs when the sync started by loading the app finishes.
 	 *
 	 *   <PullToRefresh onrefresh={load}>...page content...</PullToRefresh>
 	 */
 	let { onrefresh, children }: { onrefresh: () => Promise<unknown> | unknown; children: Snippet } = $props();
 
 	const THRESHOLD = 72;
+	/** The longest the spinner waits for the sync. */
+	const PATIENCE_MS = 20_000;
 	let pull = $state(0);
 	let refreshing = $state(false);
 	let startY = 0;
 	let tracking = false;
 	let root: HTMLDivElement;
+
+	onMount(() => onLoadSynced(() => void onrefresh()));
+
+	async function refresh() {
+		let slow = false;
+		const sync = syncSources();
+		await Promise.race([sync, new Promise<void>((r) => setTimeout(() => ((slow = true), r()), PATIENCE_MS))]);
+		await onrefresh();
+		if (slow) void sync.then((ok) => ok && window.scrollY === 0 && root?.isConnected && onrefresh());
+	}
 
 	function start(e: TouchEvent) {
 		if (refreshing || window.scrollY > 0 || document.body.style.overflow === 'hidden') return;
@@ -40,7 +55,7 @@
 			refreshing = true;
 			pull = THRESHOLD * 0.7;
 			try {
-				await onrefresh();
+				await refresh();
 			} finally {
 				refreshing = false;
 				pull = 0;

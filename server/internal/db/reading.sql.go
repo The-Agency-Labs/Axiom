@@ -165,8 +165,8 @@ func (q *Queries) InsertBookNotes(ctx context.Context, arg InsertBookNotesParams
 }
 
 const insertPageEvent = `-- name: InsertPageEvent :execrows
-INSERT INTO page_events (document_id, page, start_time, duration_seconds, total_pages)
-VALUES (?, ?, ?, ?, ?)
+INSERT INTO page_events (document_id, page, start_time, duration_seconds, total_pages, utc_offset)
+VALUES (?, ?, ?, ?, ?, ?)
 ON CONFLICT (document_id, page, start_time) DO NOTHING
 `
 
@@ -176,6 +176,7 @@ type InsertPageEventParams struct {
 	StartTime       string        `json:"start_time"`
 	DurationSeconds int64         `json:"duration_seconds"`
 	TotalPages      sql.NullInt64 `json:"total_pages"`
+	UtcOffset       sql.NullInt64 `json:"utc_offset"`
 }
 
 func (q *Queries) InsertPageEvent(ctx context.Context, arg InsertPageEventParams) (int64, error) {
@@ -185,6 +186,7 @@ func (q *Queries) InsertPageEvent(ctx context.Context, arg InsertPageEventParams
 		arg.StartTime,
 		arg.DurationSeconds,
 		arg.TotalPages,
+		arg.UtcOffset,
 	)
 	if err != nil {
 		return 0, err
@@ -243,9 +245,9 @@ func (q *Queries) InsertReadingDocument(ctx context.Context, arg InsertReadingDo
 
 const insertReadingSession = `-- name: InsertReadingSession :one
 INSERT INTO reading_sessions (user_id, source, document_id, item_id, title, started_at, ended_at,
-                              duration_seconds, pages_read, start_page, end_page, chapters_read, device)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, user_id, source, document_id, item_id, title, started_at, ended_at, duration_seconds, pages_read, start_page, end_page, chapters_read, device
+                              duration_seconds, pages_read, start_page, end_page, chapters_read, device, utc_offset)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+RETURNING id, user_id, source, document_id, item_id, title, started_at, ended_at, duration_seconds, pages_read, start_page, end_page, chapters_read, device, utc_offset
 `
 
 type InsertReadingSessionParams struct {
@@ -262,6 +264,7 @@ type InsertReadingSessionParams struct {
 	EndPage         sql.NullInt64 `json:"end_page"`
 	ChaptersRead    int64         `json:"chapters_read"`
 	Device          string        `json:"device"`
+	UtcOffset       sql.NullInt64 `json:"utc_offset"`
 }
 
 func (q *Queries) InsertReadingSession(ctx context.Context, arg InsertReadingSessionParams) (ReadingSession, error) {
@@ -279,6 +282,7 @@ func (q *Queries) InsertReadingSession(ctx context.Context, arg InsertReadingSes
 		arg.EndPage,
 		arg.ChaptersRead,
 		arg.Device,
+		arg.UtcOffset,
 	)
 	var i ReadingSession
 	err := row.Scan(
@@ -296,6 +300,7 @@ func (q *Queries) InsertReadingSession(ctx context.Context, arg InsertReadingSes
 		&i.EndPage,
 		&i.ChaptersRead,
 		&i.Device,
+		&i.UtcOffset,
 	)
 	return i, err
 }
@@ -331,6 +336,24 @@ func (q *Queries) LastDocumentSessionEnd(ctx context.Context, documentID sql.Nul
 	return ended_at, err
 }
 
+const latestReadingOffset = `-- name: LatestReadingOffset :one
+SELECT utc_offset FROM reading_sessions
+WHERE user_id = ?1 AND started_at >= ?2 AND utc_offset IS NOT NULL
+ORDER BY started_at DESC, id DESC LIMIT 1
+`
+
+type LatestReadingOffsetParams struct {
+	UserID int64  `json:"user_id"`
+	Since  string `json:"since"`
+}
+
+func (q *Queries) LatestReadingOffset(ctx context.Context, arg LatestReadingOffsetParams) (sql.NullInt64, error) {
+	row := q.db.QueryRowContext(ctx, latestReadingOffset, arg.UserID, arg.Since)
+	var utc_offset sql.NullInt64
+	err := row.Scan(&utc_offset)
+	return utc_offset, err
+}
+
 const listDevicePagedItems = `-- name: ListDevicePagedItems :many
 SELECT DISTINCT CAST(COALESCE(r.item_id, d.item_id) AS INTEGER) AS item_id FROM reading_documents d
 LEFT JOIN reading_documents r ON r.id = d.merged_into
@@ -361,7 +384,7 @@ func (q *Queries) ListDevicePagedItems(ctx context.Context) ([]int64, error) {
 }
 
 const listPageEvents = `-- name: ListPageEvents :many
-SELECT id, document_id, page, start_time, duration_seconds, total_pages FROM page_events WHERE document_id = ? ORDER BY start_time, id
+SELECT id, document_id, page, start_time, duration_seconds, total_pages, utc_offset FROM page_events WHERE document_id = ? ORDER BY start_time, id
 `
 
 func (q *Queries) ListPageEvents(ctx context.Context, documentID int64) ([]PageEvent, error) {
@@ -380,6 +403,7 @@ func (q *Queries) ListPageEvents(ctx context.Context, documentID int64) ([]PageE
 			&i.StartTime,
 			&i.DurationSeconds,
 			&i.TotalPages,
+			&i.UtcOffset,
 		); err != nil {
 			return nil, err
 		}
@@ -395,24 +419,29 @@ func (q *Queries) ListPageEvents(ctx context.Context, documentID int64) ([]PageE
 }
 
 const listReadSessionStarts = `-- name: ListReadSessionStarts :many
-SELECT started_at FROM reading_sessions
+SELECT started_at, utc_offset FROM reading_sessions
 WHERE reading_sessions.user_id = ? AND (pages_read > 0 OR chapters_read > 0)
   AND (document_id IS NULL OR document_id NOT IN (SELECT id FROM reading_documents WHERE ignored = 1))
 `
 
-func (q *Queries) ListReadSessionStarts(ctx context.Context, userID int64) ([]string, error) {
+type ListReadSessionStartsRow struct {
+	StartedAt string        `json:"started_at"`
+	UtcOffset sql.NullInt64 `json:"utc_offset"`
+}
+
+func (q *Queries) ListReadSessionStarts(ctx context.Context, userID int64) ([]ListReadSessionStartsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listReadSessionStarts, userID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []string
+	var items []ListReadSessionStartsRow
 	for rows.Next() {
-		var started_at string
-		if err := rows.Scan(&started_at); err != nil {
+		var i ListReadSessionStartsRow
+		if err := rows.Scan(&i.StartedAt, &i.UtcOffset); err != nil {
 			return nil, err
 		}
-		items = append(items, started_at)
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -469,7 +498,7 @@ func (q *Queries) ListReadingDocuments(ctx context.Context, userID int64) ([]Rea
 }
 
 const listReadingSessions = `-- name: ListReadingSessions :many
-SELECT reading_sessions.id, reading_sessions.user_id, reading_sessions.source, reading_sessions.document_id, reading_sessions.item_id, reading_sessions.title, reading_sessions.started_at, reading_sessions.ended_at, reading_sessions.duration_seconds, reading_sessions.pages_read, reading_sessions.start_page, reading_sessions.end_page, reading_sessions.chapters_read, reading_sessions.device, CAST(COALESCE(d.merged_into, d.id, 0) AS INTEGER) AS effective_document_id
+SELECT reading_sessions.id, reading_sessions.user_id, reading_sessions.source, reading_sessions.document_id, reading_sessions.item_id, reading_sessions.title, reading_sessions.started_at, reading_sessions.ended_at, reading_sessions.duration_seconds, reading_sessions.pages_read, reading_sessions.start_page, reading_sessions.end_page, reading_sessions.chapters_read, reading_sessions.device, reading_sessions.utc_offset, CAST(COALESCE(d.merged_into, d.id, 0) AS INTEGER) AS effective_document_id
 FROM reading_sessions
 LEFT JOIN reading_documents d ON d.id = reading_sessions.document_id
 WHERE reading_sessions.user_id = ?1
@@ -520,6 +549,7 @@ func (q *Queries) ListReadingSessions(ctx context.Context, arg ListReadingSessio
 			&i.ReadingSession.EndPage,
 			&i.ReadingSession.ChaptersRead,
 			&i.ReadingSession.Device,
+			&i.ReadingSession.UtcOffset,
 			&i.EffectiveDocumentID,
 		); err != nil {
 			return nil, err
@@ -536,7 +566,7 @@ func (q *Queries) ListReadingSessions(ctx context.Context, arg ListReadingSessio
 }
 
 const listSessionsForStats = `-- name: ListSessionsForStats :many
-SELECT started_at, pages_read, chapters_read, duration_seconds
+SELECT started_at, utc_offset, pages_read, chapters_read, duration_seconds
 FROM reading_sessions
 WHERE reading_sessions.user_id = ? AND started_at >= ? AND started_at < ?
   AND (document_id IS NULL OR document_id NOT IN (SELECT id FROM reading_documents WHERE ignored = 1))
@@ -549,10 +579,11 @@ type ListSessionsForStatsParams struct {
 }
 
 type ListSessionsForStatsRow struct {
-	StartedAt       string `json:"started_at"`
-	PagesRead       int64  `json:"pages_read"`
-	ChaptersRead    int64  `json:"chapters_read"`
-	DurationSeconds int64  `json:"duration_seconds"`
+	StartedAt       string        `json:"started_at"`
+	UtcOffset       sql.NullInt64 `json:"utc_offset"`
+	PagesRead       int64         `json:"pages_read"`
+	ChaptersRead    int64         `json:"chapters_read"`
+	DurationSeconds int64         `json:"duration_seconds"`
 }
 
 func (q *Queries) ListSessionsForStats(ctx context.Context, arg ListSessionsForStatsParams) ([]ListSessionsForStatsRow, error) {
@@ -566,6 +597,7 @@ func (q *Queries) ListSessionsForStats(ctx context.Context, arg ListSessionsForS
 		var i ListSessionsForStatsRow
 		if err := rows.Scan(
 			&i.StartedAt,
+			&i.UtcOffset,
 			&i.PagesRead,
 			&i.ChaptersRead,
 			&i.DurationSeconds,

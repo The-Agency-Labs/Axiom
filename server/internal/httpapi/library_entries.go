@@ -69,6 +69,19 @@ func (s *Server) libraryEntryOf(ctx context.Context, userID int64, kind string, 
 	return row.Entry, row.Item, nil
 }
 
+// libraryCurrentRun refuses to change an entry that a later run has replaced:
+// changes are made by title and would land on the newest run instead.
+func (s *Server) libraryCurrentRun(ctx context.Context, e db.Entry) error {
+	current, err := s.Library.CurrentEntry(ctx, e.UserID, e.ItemID)
+	if err != nil {
+		return err
+	}
+	if current.ID != e.ID {
+		return Errorf(http.StatusConflict, "This is an earlier run of the title. Reload to edit the current one.")
+	}
+	return nil
+}
+
 func (s *Server) libraryRegisterEntries(mux *http.ServeMux) {
 	// GET /search (api/library.py: search)
 	mux.Handle("GET /api/v1/search", auth.Require(JSON(func(w http.ResponseWriter, r *http.Request) (any, error) {
@@ -350,6 +363,9 @@ func (s *Server) libraryRegisterEntries(mux *http.ServeMux) {
 		if catalog.HasEpisodes(item) || catalog.IsMovie(item.Kind) {
 			return nil, Errorf(http.StatusBadRequest, "Step a season, not a show or movie")
 		}
+		if err := s.libraryCurrentRun(r.Context(), entry); err != nil {
+			return nil, err
+		}
 		if err := s.guardLinked(r, item.ID); err != nil {
 			return nil, err
 		}
@@ -534,8 +550,11 @@ func (s *Server) librarySave(w http.ResponseWriter, r *http.Request) (any, error
 	var item db.Item
 	existing := false
 	if in.InstanceID != nil {
-		_, it, err := s.libraryEntryOf(ctx, userID, in.MediaType, *in.InstanceID)
+		entry, it, err := s.libraryEntryOf(ctx, userID, in.MediaType, *in.InstanceID)
 		if err != nil {
+			return nil, err
+		}
+		if err := s.libraryCurrentRun(ctx, entry); err != nil {
 			return nil, err
 		}
 		item, existing = it, true

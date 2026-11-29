@@ -20,7 +20,7 @@ func TestStatsLeaveOutIgnoredDocuments(t *testing.T) {
 	if _, err := env.Reading.Ignore(ctx, res.Document, true); err != nil {
 		t.Fatal(err)
 	}
-	days, err := env.Reading.DailyStats(ctx, env.User, env.Reading.Today().AddDate(0, 0, -1), env.Reading.Today())
+	days, err := env.Reading.DailyStats(ctx, env.User, t0.AddDate(0, 0, -1), t0)
 	if err != nil {
 		t.Fatal(err)
 	}

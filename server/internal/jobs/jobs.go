@@ -163,6 +163,21 @@ func (m *Manager) Enqueue(ctx context.Context, kind string, userID int64, payloa
 	return id, nil
 }
 
+// Active reports whether any of the user's jobs of these kinds is running, or
+// queued and due. A retry waiting out its backoff does not count.
+func (m *Manager) Active(ctx context.Context, userID int64, kinds ...string) (bool, error) {
+	now := m.now().Format(time.RFC3339)
+	for _, kind := range kinds {
+		var found bool
+		err := m.conn.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM jobs WHERE kind = ? AND user_id = ?
+			AND (status = 'running' OR (status = 'queued' AND run_at <= ?)))`, kind, userID, now).Scan(&found)
+		if err != nil || found {
+			return found, err
+		}
+	}
+	return false, nil
+}
+
 // Run starts the periodic jobs and the worker pool and blocks until ctx is
 // cancelled and everything has stopped. Jobs left running by a crash are requeued first.
 func (m *Manager) Run(ctx context.Context) error {

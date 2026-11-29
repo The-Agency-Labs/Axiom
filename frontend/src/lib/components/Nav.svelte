@@ -16,7 +16,6 @@
 	import { enabledTypes } from '#lib/settings.svelte.ts';
 	import { net } from '#lib/offline.svelte.ts';
 	import ProfileMenu from './ProfileMenu.svelte';
-	import ThemeToggle from './ThemeToggle.svelte';
 
 	const path = $derived(page.url.pathname);
 	const under = (...roots: string[]) => roots.some((r) => path === r || path.startsWith(r + '/'));
@@ -103,9 +102,8 @@
 		{/each}
 	</nav>
 
-	<div class="sticky bottom-0 mt-auto flex items-center justify-between gap-1 bg-canvas pt-3 pb-1">
-		<ProfileMenu up class="min-w-0 flex-1" />
-		<ThemeToggle />
+	<div class="sticky -bottom-5 -mb-5 mt-auto bg-canvas pt-3 pb-5">
+		<ProfileMenu up />
 	</div>
 </aside>
 

@@ -1,12 +1,7 @@
 @import 'tailwindcss';
 @import '@fontsource-variable/inter';
 
-/*
- * Design tokens. `@theme` declares the dark (default) values; the light theme
- * overrides the same custom properties below. Utilities such as `bg-surface`,
- * `text-muted` or `bg-ink/8` therefore follow the active theme automatically.
- * The theme is chosen by `data-theme="dark|light"` on <html> (see theme.svelte.ts).
- */
+/* Design tokens. The app is dark only. */
 @theme {
 	--font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
 
@@ -63,45 +58,8 @@
 	--ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-:root[data-theme='light'] {
-	color-scheme: light;
-	--color-canvas: #f6f6f8;
-	--color-surface: #ffffff;
-	--color-raised: #f0f0f3;
-	--color-hover: #e8e8ed;
-	--color-line: rgb(0 0 0 / 0.1);
-	--color-line-strong: rgb(0 0 0 / 0.2);
-	--color-ink: #18181b;
-	--color-muted: #52525b;
-	--color-faint: #6a6a75;
-	--color-brand: #4338ca;
-	--color-on-brand: #ffffff;
-	--color-danger: #be123c;
-	--color-success: #047857;
-	--color-warning: #a16207;
-
-	--color-type-tv: #0369a1;
-	--color-type-anime: #6d28d9;
-	--color-type-movie: #be123c;
-	--color-type-anime-movie: #a21caf;
-	--color-type-manga: #a16207;
-	--color-type-comic: #c2410c;
-	--color-type-book: #047857;
-	--color-type-game: #4d7c0f;
-	--color-type-boardgame: #be185d;
-
-	--color-status-progress: #0369a1;
-	--color-status-planning: #6a6a75;
-	--color-status-done: #047857;
-	--color-status-paused: #a16207;
-	--color-status-dropped: #be123c;
-}
-
-:root[data-theme='dark'] {
-	color-scheme: dark;
-}
-
 :root {
+	color-scheme: dark;
 	--safe-top: env(safe-area-inset-top, 0px);
 	/* Space above the phone top bar's content: the status area, plus a little
 	   room below it where iOS fades what is underneath. Zero without a notch. */

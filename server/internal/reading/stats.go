@@ -24,15 +24,9 @@ type Day struct {
 	Seconds  int64  `json:"-"` // summed before rounding totals
 }
 
-// Today is the current date in the service's zone.
-func (s *Service) Today() time.Time {
-	n := s.now().In(s.Loc)
-	return time.Date(n.Year(), n.Month(), n.Day(), 0, 0, 0, 0, s.Loc)
-}
-
-// ParseDate parses YYYY-MM-DD as midnight in the service's zone.
+// ParseDate parses a YYYY-MM-DD calendar date.
 func (s *Service) ParseDate(v string) (time.Time, error) {
-	t, err := time.ParseInLocation("2006-01-02", v, s.Loc)
+	t, err := time.Parse(dayLayout, v)
 	if err != nil {
 		return t, fmt.Errorf("%w: invalid date %q", ErrInvalid, v)
 	}
@@ -42,10 +36,16 @@ func (s *Service) ParseDate(v string) (time.Time, error) {
 // DateRange applies the defaults and limits of src/api/reading.py: end is
 // today, start is 29 days before end, start must not be after end and the
 // range is capped.
-func (s *Service) DateRange(start, end *time.Time) (time.Time, time.Time, error) {
-	e := s.Today()
+func (s *Service) DateRange(ctx context.Context, userID int64, start, end *time.Time) (time.Time, time.Time, error) {
+	var e time.Time
 	if end != nil {
 		e = *end
+	} else {
+		today, err := s.Today(ctx, userID)
+		if err != nil {
+			return e, e, err
+		}
+		e = today
 	}
 	st := e.AddDate(0, 0, -29)
 	if start != nil {
@@ -60,18 +60,13 @@ func (s *Service) DateRange(start, end *time.Time) (time.Time, time.Time, error)
 	return st, e, nil
 }
 
-// bounds returns the UTC stamps covering the local days start..end inclusive.
-func bounds(start, end time.Time) (string, string) {
-	return Stamp(start), Stamp(end.AddDate(0, 0, 1))
-}
-
-func (s *Service) localDay(stamp string) time.Time {
-	t := parseStamp(stamp).In(s.Loc)
-	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, s.Loc)
-}
-
 // DailyStats returns per-day totals for the local days start..end inclusive.
 func (s *Service) DailyStats(ctx context.Context, userID int64, start, end time.Time) ([]Day, error) {
+	home, err := s.Home(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	start, end = date(start), date(end)
 	from, to := bounds(start, end)
 	rows, err := s.Q.ListSessionsForStats(ctx, db.ListSessionsForStatsParams{UserID: userID, StartedAt: from, StartedAt_2: to})
 	if err != nil {
@@ -80,7 +75,7 @@ func (s *Service) DailyStats(ctx context.Context, userID int64, start, end time.
 	type agg struct{ pages, chapters, seconds, sessions int64 }
 	by := map[string]agg{}
 	for _, r := range rows {
-		k := s.localDay(r.StartedAt).Format("2006-01-02")
+		k := dayOf(r.StartedAt, r.UtcOffset, home)
 		a := by[k]
 		by[k] = agg{a.pages + r.PagesRead, a.chapters + r.ChaptersRead, a.seconds + r.DurationSeconds, a.sessions + 1}
 	}
@@ -101,9 +96,13 @@ func (s *Service) Streaks(ctx context.Context, userID int64) (current, longest i
 	if err != nil {
 		return 0, 0, err
 	}
+	home, err := s.Home(ctx, userID)
+	if err != nil {
+		return 0, 0, err
+	}
 	set := map[string]bool{}
 	for _, st := range starts {
-		set[s.localDay(st).Format("2006-01-02")] = true
+		set[dayOf(st.StartedAt, st.UtcOffset, home)] = true
 	}
 	if len(set) == 0 {
 		return 0, 0, nil
@@ -124,12 +123,19 @@ func (s *Service) Streaks(ctx context.Context, userID int64) (current, longest i
 		}
 		longest = max(longest, run)
 	}
-	today := s.Today()
-	day := today
-	if days[len(days)-1] != today.Format("2006-01-02") {
-		day = today.AddDate(0, 0, -1)
+	today, err := s.Today(ctx, userID)
+	if err != nil {
+		return 0, 0, err
 	}
-	for set[day.Format("2006-01-02")] {
+	// Count back from the latest day read. After crossing time zones that day
+	// can be later than today; the streak holds as long as it is not older
+	// than yesterday.
+	last := days[len(days)-1]
+	if last < today.AddDate(0, 0, -1).Format(dayLayout) {
+		return 0, longest, nil
+	}
+	day, _ := time.Parse(dayLayout, last)
+	for set[day.Format(dayLayout)] {
 		current++
 		day = day.AddDate(0, 0, -1)
 	}
@@ -146,16 +152,34 @@ type SessionRow struct {
 // start..end, newest first, at most limit.
 func (s *Service) ListSessions(ctx context.Context, userID int64, start, end time.Time, limit int) ([]SessionRow, error) {
 	limit = max(0, min(limit, 1000))
-	from, to := bounds(start, end)
-	rows, err := s.Q.ListReadingSessions(ctx, db.ListReadingSessionsParams{UserID: userID, FromTs: from, ToTs: to, MaxRows: int64(limit)})
+	rows, home, err := s.sessionsAround(ctx, userID, start, end)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]SessionRow, 0, len(rows))
+	first, last := start.Format(dayLayout), end.Format(dayLayout)
+	out := make([]SessionRow, 0, min(len(rows), limit))
 	for _, r := range rows {
+		if day := dayOf(r.ReadingSession.StartedAt, r.ReadingSession.UtcOffset, home); day < first || day > last {
+			continue
+		}
+		if len(out) == limit {
+			break
+		}
 		out = append(out, SessionRow{Session: r.ReadingSession, DocumentID: sql.NullInt64{Int64: r.EffectiveDocumentID, Valid: r.EffectiveDocumentID != 0}})
 	}
 	return out, nil
+}
+
+// sessionsAround returns, newest first, the sessions that may be dated
+// start..end, with the zone to date those without an offset in.
+func (s *Service) sessionsAround(ctx context.Context, userID int64, start, end time.Time) ([]db.ListReadingSessionsRow, *time.Location, error) {
+	home, err := s.Home(ctx, userID)
+	if err != nil {
+		return nil, nil, err
+	}
+	from, to := bounds(start, end)
+	rows, err := s.Q.ListReadingSessions(ctx, db.ListReadingSessionsParams{UserID: userID, FromTs: from, ToTs: to, MaxRows: 1_000_000})
+	return rows, home, err
 }
 
 // NewSession is a session reported by a client other than KOReader.
