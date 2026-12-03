@@ -9,6 +9,7 @@
 		accent,
 		count,
 		href,
+		onclick,
 		linkLabel = 'View all'
 	}: {
 		title: string;
@@ -16,6 +17,8 @@
 		accent?: string;
 		count?: number;
 		href?: string;
+		/** A button instead of a link, for actions on the same page. */
+		onclick?: () => void;
 		linkLabel?: string;
 	} = $props();
 </script>
@@ -39,5 +42,9 @@
 		<a {href} class="-mr-2 flex min-h-11 items-center gap-0.5 rounded-lg px-2 text-[0.8125rem] font-medium text-muted transition hover:text-ink">
 			{linkLabel} <ChevronRight class="size-4" />
 		</a>
+	{:else if onclick}
+		<button type="button" {onclick} class="-mr-2 flex min-h-11 items-center gap-0.5 rounded-lg px-2 text-[0.8125rem] font-medium text-muted transition hover:text-ink">
+			{linkLabel} <ChevronRight class="size-4" />
+		</button>
 	{/if}
 </div>

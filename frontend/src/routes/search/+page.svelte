@@ -3,6 +3,7 @@
 	import { page } from '$app/state';
 	import { get, qs } from '#lib/api.ts';
 	import Cover from '#lib/components/Cover.svelte';
+	import SectionHead from '#lib/components/library/SectionHead.svelte';
 	import TrackSheet from '#lib/components/library/TrackSheet.svelte';
 	import { isMediaType, MEDIA, NO_STATUS, SOURCE_NAMES, titleHref } from '#lib/media.ts';
 	import { net } from '#lib/offline.svelte.ts';
@@ -87,9 +88,26 @@
 		if (matchMedia('(pointer: fine)').matches) input?.focus();
 	});
 
+	/** Results shown in "All" per type before "View all" switches to that type's filter. */
+	const SECTION_SIZE = 5;
+	/** "All" results grouped by type; types come in the order of their best match. */
+	const sections = $derived.by(() => {
+		const groups = new Map<MediaType, SearchResult[]>();
+		for (const r of results ?? []) {
+			const list = groups.get(r.media_type);
+			if (list) list.push(r);
+			else groups.set(r.media_type, [r]);
+		}
+		return [...groups].map(([t, list]) => ({
+			type: t,
+			items: list.slice(0, SECTION_SIZE),
+			more: list.length > SECTION_SIZE || pages.total > 1
+		}));
+	});
+
 	const what = $derived(type === 'all' ? 'everything' : MEDIA[type].plural.toLowerCase());
-	const subtitle = (r: SearchResult) =>
-		[r.release_year, MEDIA[r.media_type]?.label ?? r.media_type, SOURCE_NAMES[r.source] ?? r.source].filter(Boolean).join(' · ');
+	// No type label: the filter or the section heading already says it.
+	const subtitle = (r: SearchResult) => [r.release_year, SOURCE_NAMES[r.source] ?? r.source].filter(Boolean).join(' · ');
 </script>
 
 <svelte:head><title>Search · Axiom</title></svelte:head>
@@ -159,46 +177,67 @@
 			{#snippet actions()}{#if error}<Button variant="primary" onclick={() => run()}>Retry</Button>{/if}{/snippet}
 		</EmptyState>
 	{:else}
-		<ul class="divide-y divide-line overflow-hidden rounded-[var(--radius-card)] border border-line bg-surface {loading ? 'opacity-60' : ''}">
-			{#each results as r (key(r))}
-				<li class="flex items-center pr-2">
-					<ListRow
-						href={r.library ? titleHref(r, r.library.media_type, r.library.entry_id) : titleHref(r, r.media_type)}
-						title={r.title} subtitle={subtitle(r)} class="min-w-0 flex-1">
-						{#snippet below()}
-							{#if r.library}
-								{#if NO_STATUS.has(r.library.media_type)}
-									<span class="inline-flex rounded-full border border-line bg-surface px-2.5 py-1 text-xs font-medium text-muted">In library</span>
-								{:else}
-									<StatusBadge status={r.library.status} />
-								{/if}
-							{/if}
-						{/snippet}
-						{#snippet leading()}
-							<Cover src={r.image} title={r.title} type={r.media_type} class="aspect-[2/3] w-12 shrink-0 rounded-lg" />
-						{/snippet}
-					</ListRow>
-					{#if !r.library}
-						<IconButton
-							icon={Plus}
-							label="Track {r.title}"
-							variant="surface"
-							onclick={() => {
-								trackFor = r;
-								trackOpen = true;
-							}}
+		{#if type === 'all'}
+			<div class="space-y-5 {loading ? 'opacity-60' : ''}">
+				{#each sections as sec (sec.type)}
+					{@const m = MEDIA[sec.type]}
+					<section>
+						<SectionHead
+							title={m?.plural ?? sec.type}
+							icon={m?.icon}
+							accent={m?.accent}
+							onclick={sec.more ? () => (type = sec.type) : undefined}
 						/>
-					{/if}
-				</li>
-			{/each}
-		</ul>
-		{#if pages.page < pages.total}
+						<ul class="divide-y divide-line overflow-hidden rounded-[var(--radius-card)] border border-line bg-surface">
+							{#each sec.items as r (key(r))}{@render row(r)}{/each}
+						</ul>
+					</section>
+				{/each}
+			</div>
+		{:else}
+			<ul class="divide-y divide-line overflow-hidden rounded-[var(--radius-card)] border border-line bg-surface {loading ? 'opacity-60' : ''}">
+				{#each results as r (key(r))}{@render row(r)}{/each}
+			</ul>
+		{/if}
+		{#if type !== 'all' && pages.page < pages.total}
 			<div class="mt-3 flex justify-center">
 				<Button loading={loading} onclick={() => run(pages.page + 1)}>Load more</Button>
 			</div>
 		{/if}
 	{/if}
 </div>
+
+{#snippet row(r: SearchResult)}
+	<li class="flex items-center pr-2">
+		<ListRow
+			href={r.library ? titleHref(r, r.library.media_type, r.library.entry_id) : titleHref(r, r.media_type)}
+			title={r.title} subtitle={subtitle(r)} class="min-w-0 flex-1">
+			{#snippet below()}
+				{#if r.library}
+					{#if NO_STATUS.has(r.library.media_type)}
+						<span class="inline-flex rounded-full border border-line bg-surface px-2.5 py-1 text-xs font-medium text-muted">In library</span>
+					{:else}
+						<StatusBadge status={r.library.status} />
+					{/if}
+				{/if}
+			{/snippet}
+			{#snippet leading()}
+				<Cover src={r.image} title={r.title} type={r.media_type} class="aspect-[2/3] w-12 shrink-0 rounded-lg" />
+			{/snippet}
+		</ListRow>
+		{#if !r.library}
+			<IconButton
+				icon={Plus}
+				label="Track {r.title}"
+				variant="surface"
+				onclick={() => {
+					trackFor = r;
+					trackOpen = true;
+				}}
+			/>
+		{/if}
+	</li>
+{/snippet}
 
 <TrackSheet
 	bind:open={trackOpen}
