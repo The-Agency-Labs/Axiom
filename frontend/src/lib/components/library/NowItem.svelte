@@ -175,7 +175,8 @@
 				<span class="min-w-0 truncate font-medium tabular-nums">{progressText}</span>
 				{#if percent !== null}<span class="text-faint tabular-nums">{Math.round(percent)}%</span>{/if}
 			</span>
-			<ProgressBar {percent} accent={meta.accent} label="{entry.title} progress" class="mt-1" />
+			<!-- No total (most manga): no bar, as it could never fill. -->
+			{#if percent !== null}<ProgressBar {percent} accent={meta.accent} label="{entry.title} progress" class="mt-1" />{/if}
 		</span>
 	</a>
 
