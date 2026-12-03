@@ -20,6 +20,8 @@ import (
 type Registry struct {
 	P        Providers
 	Mappings Mappings
+	// Banners picks the sharpest show background; nil keeps the provider's pick.
+	Banners *Banners
 
 	romajiByID sync.Map // AniList id -> romanized title
 }
@@ -53,7 +55,7 @@ func (r *Registry) Metadata(ctx context.Context, kind, source, id string) (Metad
 			if err != nil {
 				return nil, err
 			}
-			return r.romanizeSeries(ctx, id, meta), nil
+			return r.romanizeSeries(ctx, id, r.sharpestBackdrop(ctx, meta)), nil
 		}
 		if source == SourceTMDB && p.TMDB != nil {
 			return p.TMDB.TV(ctx, id)
@@ -72,7 +74,7 @@ func (r *Registry) Metadata(ctx context.Context, kind, source, id string) (Metad
 			if err != nil {
 				return nil, err
 			}
-			return r.romanizeSeries(ctx, id, r.withTVDBMappingIDs(ctx, id, meta)), nil
+			return r.romanizeSeries(ctx, id, r.withTVDBMappingIDs(ctx, id, r.sharpestBackdrop(ctx, meta))), nil
 		case SourceTMDB:
 			if p.TMDB == nil {
 				break
@@ -258,6 +260,33 @@ func (r *Registry) searchShows(ctx context.Context, kind, query string, page int
 	}
 	page2["results"] = out
 	return page2, nil
+}
+
+// sharpestBackdrop swaps the banner for the sharpest of the series'
+// background candidates once they are measured, and drops the candidate list
+// from the metadata.
+func (r *Registry) sharpestBackdrop(ctx context.Context, meta Metadata) Metadata {
+	raw, ok := meta["backdrop_candidates"]
+	if !ok {
+		return meta
+	}
+	out := copyMap(meta)
+	delete(out, "backdrop_candidates")
+	var cands []string
+	switch v := raw.(type) {
+	case []string:
+		cands = v
+	case []any:
+		for _, c := range v {
+			if s, ok := c.(string); ok && s != "" {
+				cands = append(cands, s)
+			}
+		}
+	}
+	if best := r.Banners.Pick(ctx, cands); best != "" {
+		out["backdrop"] = best
+	}
+	return out
 }
 
 // searchMovies is the TMDB film search without the anime films (those that

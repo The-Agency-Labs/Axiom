@@ -205,6 +205,7 @@ func newCatalog(cfg config.Config, conn *sql.DB, queries *db.Queries, providerCa
 		IGDB:         igdb.New(base, cfg),
 		BGG:          bgg.New(base, cfg),
 	}, mapStore)
+	reg.Banners = catalog.NewBanners(providerCache)
 	cat := catalog.New(conn, queries, reg)
 	cat.TMDBCredits = catalog.NewTMDBCredits(base, cfg)
 	if loc, err := time.LoadLocation(cfg.TimeZone); err == nil {

@@ -19,7 +19,7 @@ const (
 	artworkHost      = "https://artworks.thetvdb.com"
 	seriesURL        = "https://thetvdb.com/dereferrer/series/"
 	personURL        = "https://thetvdb.com/dereferrer/people/"
-	extendedPrefix   = "tvdb_extended_v2_" // v2: backdrop
+	extendedPrefix   = "tvdb_extended_v3_" // v2: backdrop, v3: backdrop candidates
 	translationPref  = "tvdb_translation_eng_"
 	episodesPrefix   = "tvdb_episodes_official_v1_"
 	personPrefix     = "tvdb_person_remote_ids_"
@@ -70,7 +70,8 @@ type extended struct {
 	Name             string         `json:"name"`
 	Overview         string         `json:"overview"`
 	Image            string         `json:"image"`
-	Backdrop         string         `json:"backdrop"` // best background art (type 3), textless preferred
+	Backdrop         string         `json:"backdrop"`  // best background art (type 3), textless preferred
+	Backdrops        []string       `json:"backdrops"` // banner candidates: the best tier of backgrounds by score
 	FirstAired       string         `json:"first_aired"`
 	LastAired        string         `json:"last_aired"`
 	Status           string         `json:"status"`
@@ -87,11 +88,31 @@ type extended struct {
 	Found            bool           `json:"found"`
 }
 
+// maxBackgrounds is how many of the best-ranked backgrounds are offered as
+// banner candidates (the catalog keeps the sharpest of them).
+const maxBackgrounds = 6
+
 // pickBackground chooses the series background (artwork type 3) to show as
 // the title page banner: textless art (no language) first, then English, each
 // full HD (1920 wide or more) before smaller, then by TVDB's score.
 func pickBackground(arts []map[string]any) string {
-	best, bestRank, bestScore := "", -1, -1
+	if b := backgrounds(arts); len(b) > 0 {
+		return b[0]
+	}
+	return ""
+}
+
+// backgrounds returns the series backgrounds of the best tier (language, then
+// full HD, as pickBackground ranks them) by score, at most maxBackgrounds.
+// The stated size says nothing of sharpness (much fan art is enlarged from
+// small images), so the catalog measures these and shows the sharpest.
+func backgrounds(arts []map[string]any) []string {
+	type bg struct {
+		img         string
+		rank, score int
+	}
+	var all []bg
+	bestRank := -1
 	for _, a := range arts {
 		if fint(a, "type") != 3 {
 			continue
@@ -113,11 +134,17 @@ func pickBackground(arts []map[string]any) string {
 		if fint(a, "width") >= 1920 {
 			rank++
 		}
-		if score := fint(a, "score"); rank > bestRank || (rank == bestRank && score > bestScore) {
-			best, bestRank, bestScore = img, rank, score
+		all = append(all, bg{img, rank, fint(a, "score")})
+		bestRank = max(bestRank, rank)
+	}
+	sort.SliceStable(all, func(i, j int) bool { return all[i].score > all[j].score })
+	var out []string
+	for _, b := range all {
+		if b.rank == bestRank && len(out) < maxBackgrounds {
+			out = append(out, b.img)
 		}
 	}
-	return best
+	return out
 }
 
 func (c *Client) get(ctx context.Context, path string, dst any) (bool, error) {
@@ -251,7 +278,10 @@ func (c *Client) extended(ctx context.Context, id string) (extended, error) {
 			}
 		}
 	}
-	x.Backdrop = pickBackground(flist(d, "artworks"))
+	x.Backdrops = backgrounds(flist(d, "artworks"))
+	if len(x.Backdrops) > 0 {
+		x.Backdrop = x.Backdrops[0]
+	}
 	for _, s := range flist(d, "seasons") {
 		if fstr(fmap(s, "type"), "type") != "official" {
 			continue
@@ -434,7 +464,7 @@ func (c *Client) Series(ctx context.Context, id string) (providers.Metadata, err
 	first := firstNonEmpty(x.FirstAired, firstAired(eps))
 	return providers.Metadata{
 		"media_id": id, "source": "tvdb", "source_url": seriesURL + id, "media_type": "tv",
-		"title": title, "native_title": native, "max_progress": regular, "image": x.Image, "backdrop": nilIfEmpty(x.Backdrop),
+		"title": title, "native_title": native, "max_progress": regular, "image": x.Image, "backdrop": nilIfEmpty(x.Backdrop), "backdrop_candidates": x.Backdrops,
 		"synopsis": synopsis, "genres": genres, "score": nil, "score_count": nil,
 		"details": map[string]any{
 			"format": "TV", "first_air_date": nilIfEmpty(first), "last_air_date": nilIfEmpty(x.LastAired),

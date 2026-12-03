@@ -1,0 +1,128 @@
+package catalog_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"image"
+	"image/color"
+	"image/jpeg"
+	"math/rand"
+	"net/http"
+	"net/http/httptest"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/the-agency-labs/axiom/server/internal/catalog"
+)
+
+// art draws 192x108 of random shapes; enlarged draws the same at a fifth of
+// the size and scales it back up, like fan art enlarged from a small image.
+func art(seed int64, enlarged bool) image.Image {
+	const w, h = 192, 108
+	rng := rand.New(rand.NewSource(seed))
+	src := image.NewGray(image.Rect(0, 0, w, h))
+	for y := range h {
+		for x := range w {
+			src.SetGray(x, y, color.Gray{uint8(rng.Intn(256))})
+		}
+	}
+	if !enlarged {
+		return src
+	}
+	small := image.NewGray(image.Rect(0, 0, w/5, h/5))
+	for y := range h / 5 {
+		for x := range w / 5 {
+			small.SetGray(x, y, src.GrayAt(x*5, y*5))
+		}
+	}
+	// Bilinear back up: smooth at pixel scale.
+	out := image.NewGray(image.Rect(0, 0, w, h))
+	for y := range h {
+		for x := range w {
+			fx, fy := float64(x)/5, float64(y)/5
+			x0, y0 := min(int(fx), w/5-2), min(int(fy), h/5-2)
+			tx, ty := fx-float64(x0), fy-float64(y0)
+			v := func(x, y int) float64 { return float64(small.GrayAt(x, y).Y) }
+			top := v(x0, y0)*(1-tx) + v(x0+1, y0)*tx
+			bot := v(x0, y0+1)*(1-tx) + v(x0+1, y0+1)*tx
+			out.SetGray(x, y, color.Gray{uint8(top*(1-ty) + bot*ty)})
+		}
+	}
+	return out
+}
+
+func TestDetailRanksRealArtAboveEnlarged(t *testing.T) {
+	sharp, soft := catalog.Detail(art(1, false)), catalog.Detail(art(1, true))
+	if sharp <= soft*2 {
+		t.Fatalf("sharp %.2f, enlarged %.2f", sharp, soft)
+	}
+}
+
+type memCache struct {
+	mu sync.Mutex
+	m  map[string][]byte
+}
+
+func (c *memCache) Get(_ context.Context, key string, dst any) (bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	b, ok := c.m[key]
+	if !ok {
+		return false, nil
+	}
+	return true, json.Unmarshal(b, dst)
+}
+
+func (c *memCache) Set(_ context.Context, key string, v any, _ time.Duration) error {
+	b, err := json.Marshal(v)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.m[key] = b
+	return err
+}
+
+func TestBannersPickTheSharpestInTheBackground(t *testing.T) {
+	jpg := func(img image.Image) []byte {
+		var b bytes.Buffer
+		if err := jpeg.Encode(&b, img, &jpeg.Options{Quality: 95}); err != nil {
+			t.Fatal(err)
+		}
+		return b.Bytes()
+	}
+	files := map[string][]byte{"/soft.jpg": jpg(art(2, true)), "/sharp.jpg": jpg(art(3, false))}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if b, ok := files[r.URL.Path]; ok {
+			w.Write(b)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+	cands := []string{srv.URL + "/soft.jpg", srv.URL + "/missing.jpg", srv.URL + "/sharp.jpg"}
+
+	b := catalog.NewBanners(&memCache{m: map[string][]byte{}})
+	if got := b.Pick(ctx, cands); got != "" {
+		t.Fatalf("first pick = %q, want the default until measured", got)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for b.Pick(ctx, cands) == "" {
+		if time.Now().After(deadline) {
+			t.Fatal("never measured")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if got := b.Pick(ctx, cands); got != srv.URL+"/sharp.jpg" {
+		t.Errorf("pick = %q", got)
+	}
+	// One candidate: nothing to choose, nothing downloaded.
+	if got := b.Pick(ctx, cands[:1]); got != "" {
+		t.Errorf("single candidate = %q", got)
+	}
+	// A nil Banners keeps the provider's pick.
+	var none *catalog.Banners
+	if got := none.Pick(ctx, cands); got != "" {
+		t.Errorf("nil banners = %q", got)
+	}
+}
