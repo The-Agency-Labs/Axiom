@@ -79,7 +79,7 @@
 	<p class="mb-2 text-xs text-faint">
 		{data.progress} of {data.total} watched{data.runtime_minutes ? ` · ${minutesLabel(data.runtime_minutes)}` : ''}
 	</p>
-	<ProgressBar percent={data.total ? (data.progress / data.total) * 100 : 0} {accent} class="mb-3" label="Episode progress" />
+	<ProgressBar percent={data.total ? (data.progress / data.total) * 100 : 0} class="mb-3" label="Episode progress" />
 	{#if data.episodes.length > visible.length}
 		<Button size="sm" class="mb-2" onclick={() => (showAll = true)}>Show all {data.episodes.length} episodes</Button>
 	{/if}

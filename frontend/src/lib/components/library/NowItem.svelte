@@ -3,7 +3,7 @@
 	import AppLogo from '#lib/components/AppLogo.svelte';
 	import Cover from '#lib/components/Cover.svelte';
 	import { bookPosition, loadChapters } from '#lib/chapters.svelte.ts';
-	import { formatDate, hasEpisodes, MEDIA, minutesLabel, progressLabel, relativeTime, titleHref, todayISO } from '#lib/media.ts';
+	import { formatDate, hasEpisodes, MEDIA, minutesLabel, NO_STATUS, progressLabel, relativeTime, titleHref, todayISO } from '#lib/media.ts';
 	import { toast } from '#lib/toast.svelte.ts';
 	import type { MediaType, NowEntry } from '#lib/types.ts';
 	import { ProgressBar, Stepper } from '#lib/ui/index.ts';
@@ -19,7 +19,8 @@
 	const season = $derived(entry.season_number ?? entry.item.season_number);
 	const episodic = $derived(hasEpisodes(kind, entry.item.source) && season != null);
 	const upcoming = $derived(!!entry.next?.air_date && entry.next.air_date > todayISO());
-	const percent = $derived(entry.total ? (entry.progress / entry.total) * 100 : null);
+	// No bar for games (you play them, you don't finish a count) or when there is no total (most manga).
+	const percent = $derived(entry.total && !NO_STATUS.has(kind) ? (entry.progress / entry.total) * 100 : null);
 	const atEnd = $derived(entry.total !== null && entry.progress >= entry.total);
 	const canStep = $derived(!episodic && meta.steppable);
 	$effect(() => {
@@ -175,8 +176,7 @@
 				<span class="min-w-0 truncate font-medium tabular-nums">{progressText}</span>
 				{#if percent !== null}<span class="text-faint tabular-nums">{Math.round(percent)}%</span>{/if}
 			</span>
-			<!-- No total (most manga): no bar, as it could never fill. -->
-			{#if percent !== null}<ProgressBar {percent} accent={meta.accent} label="{entry.title} progress" class="mt-1" />{/if}
+			{#if percent !== null}<ProgressBar {percent} label="{entry.title} progress" class="mt-1" />{/if}
 		</span>
 	</a>
 

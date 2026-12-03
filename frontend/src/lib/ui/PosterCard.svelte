@@ -3,7 +3,7 @@
 	import Cover from '#lib/components/Cover.svelte';
 	import StatusBadge from './StatusBadge.svelte';
 	import ProgressBar from './ProgressBar.svelte';
-	import { MEDIA, formatScore } from '#lib/media.ts';
+	import { formatScore } from '#lib/media.ts';
 	import type { MediaType, Status } from '#lib/types.ts';
 	import type { Snippet } from 'svelte';
 
@@ -59,7 +59,6 @@
 				<div class="absolute inset-x-2 bottom-2">
 					<ProgressBar
 						percent={progress}
-						accent={MEDIA[type].accent}
 						label="{title} progress"
 						class="h-1 bg-black/50"
 					/>

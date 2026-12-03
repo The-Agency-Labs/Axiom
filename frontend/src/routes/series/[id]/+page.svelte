@@ -57,7 +57,7 @@
 {:else}
 	<div class="mb-4 rounded-[var(--radius-card)] border border-line bg-surface p-4">
 		<p class="text-[0.8125rem] text-muted tabular-nums">{done} of {series.books_count} read</p>
-		<ProgressBar percent={series.books_count ? (done / series.books_count) * 100 : 0} accent="var(--color-type-book)" label="Series progress" class="mt-2" />
+		<ProgressBar percent={series.books_count ? (done / series.books_count) * 100 : 0} label="Series progress" class="mt-2" />
 	</div>
 
 	{#if next}

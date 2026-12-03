@@ -1,11 +1,10 @@
 <script lang="ts">
-	/** Thin progress bar. `percent` null renders an empty track. */
+	/** Thin progress bar in the brand colour (every media type alike). `percent` null renders an empty track. */
 	let {
 		percent,
-		accent = 'var(--color-brand)',
 		label = 'Progress',
 		class: className = ''
-	}: { percent: number | null; accent?: string; label?: string; class?: string } = $props();
+	}: { percent: number | null; label?: string; class?: string } = $props();
 
 	const width = $derived(Math.max(0, Math.min(100, percent ?? 0)));
 </script>
@@ -20,6 +19,6 @@
 >
 	<div
 		class="h-full rounded-full transition-[width] duration-500 ease-out"
-		style="width: {width}%; background: {accent}"
+		style="width: {width}%; background: var(--color-brand)"
 	></div>
 </div>

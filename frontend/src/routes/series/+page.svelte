@@ -132,7 +132,7 @@
 							<span class="mt-1 block text-[0.8125rem] text-muted tabular-nums">
 								{s.completed} of {s.total} read{s.tracked > s.completed ? ` · ${s.tracked - s.completed} in your library` : ''}
 							</span>
-							<ProgressBar percent={s.total ? (s.completed / s.total) * 100 : 0} accent="var(--color-type-book)" label="{s.name} read" class="mt-2" />
+							<ProgressBar percent={s.total ? (s.completed / s.total) * 100 : 0} label="{s.name} read" class="mt-2" />
 						</span>
 					</a>
 					{#if s.next}

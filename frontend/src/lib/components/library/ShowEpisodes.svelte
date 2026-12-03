@@ -99,7 +99,7 @@
 				{/if}
 			</div>
 			{#if season.total}
-				<ProgressBar percent={(season.watched / season.total) * 100} {accent} class="mb-3" label="Season progress" />
+				<ProgressBar percent={(season.watched / season.total) * 100} class="mb-3" label="Season progress" />
 			{/if}
 
 			{#if season.episodes.length === 0}
