@@ -510,3 +510,18 @@ func TestAnimeEpisodesMerge(t *testing.T) {
 		t.Errorf("TMDB anime = %v", err)
 	}
 }
+
+func TestMovieSearchLeavesOutAnimeFilms(t *testing.T) {
+	env := catalogtest.NewEnv(t, t0)
+	env.TMDB.AddMovie("300", "Train Movie", "2019-01-01")
+	env.TMDB.AddMovie("301", "Train Anime Film", "2020-01-01")
+	env.Mappings.AddMovie(301, 5001, 6001)
+	page, err := env.Catalog.Reg.Search(ctx, "movie", "", "train", 1, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := providers.List(page, "results")
+	if len(res) != 1 || idString(res[0]["media_id"]) != "300" {
+		t.Errorf("movie results = %v, want only the live-action film", res)
+	}
+}

@@ -157,7 +157,7 @@ func (r *Registry) Search(ctx context.Context, kind, source, query string, page 
 		}
 	case KindMovie:
 		if p.TMDB != nil {
-			return p.TMDB.Search(ctx, "movie", query, page, showAdult)
+			return r.searchMovies(ctx, query, page, showAdult)
 		}
 	case KindAnime, KindAnimeMovie:
 		switch source {
@@ -256,6 +256,29 @@ func (r *Registry) searchShows(ctx context.Context, kind, query string, page int
 	if page2 == nil {
 		page2 = SearchPage{"page": page, "total_results": len(out), "total_pages": 1}
 	}
+	page2["results"] = out
+	return page2, nil
+}
+
+// searchMovies is the TMDB film search without the anime films (those that
+// the Fribb mapping lists), which belong to the anime movie search. Without
+// the mapping every film is kept.
+func (r *Registry) searchMovies(ctx context.Context, query string, page int, showAdult bool) (SearchPage, error) {
+	res, err := r.P.TMDB.Search(ctx, "movie", query, page, showAdult)
+	if err != nil || r.Mappings == nil {
+		return res, err
+	}
+	ids, err := r.Mappings.AnimeTMDBIDs(ctx)
+	if err != nil || len(ids.Films) == 0 {
+		return res, nil
+	}
+	out := []providers.Metadata{}
+	for _, hit := range providers.List(res, "results") {
+		if _, anime := ids.Films[idString(hit["media_id"])]; !anime {
+			out = append(out, hit)
+		}
+	}
+	page2 := copyMap(res)
 	page2["results"] = out
 	return page2, nil
 }
