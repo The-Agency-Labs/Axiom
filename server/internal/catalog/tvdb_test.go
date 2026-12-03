@@ -137,7 +137,7 @@ func TestSearchSplitsShowsFromTVDBAndMoviesFromTMDB(t *testing.T) {
 	eq(t, "TMDB searched for shows", env.TMDB.Calls["Search"], 1)
 }
 
-func TestSearchAnimePlacesAniListHitsOnTVDBAndFilmsOnTMDB(t *testing.T) {
+func TestSearchAnimeKeepsShowsOnTVDBAndFilmsOnTMDBApart(t *testing.T) {
 	env := tvdbEnv(t)
 	env.Mappings.AddTVDBShow(8000, 1, 0, 11, 111)
 	env.Mappings.AddTVDBShow(8000, 2, 0, 12, 112) // a second cour of the same series: one result
@@ -146,7 +146,7 @@ func TestSearchAnimePlacesAniListHitsOnTVDBAndFilmsOnTMDB(t *testing.T) {
 	al := &fakeAniList{searches: providers.SearchPage{"page": 1, "results": []providers.Metadata{
 		{"media_id": 11, "source": "anilist", "title": "Some Anime"},
 		{"media_id": 12, "source": "anilist", "title": "Some Anime 2"},
-		{"media_id": 13, "source": "anilist", "title": "A Film"},
+		{"media_id": 13, "source": "anilist", "title": "A Film", "format": "MOVIE"},
 		{"media_id": 14, "source": "anilist", "title": "Unknown"},
 	}}}
 	reg := catalog.NewRegistry(catalog.Providers{TMDB: env.TMDB, TVDB: env.TVDB, AniList: al}, env.Mappings)
@@ -158,7 +158,17 @@ func TestSearchAnimePlacesAniListHitsOnTVDBAndFilmsOnTMDB(t *testing.T) {
 	for _, h := range providers.List(res, "results") {
 		got = append(got, fmt.Sprintf("%s:%v:%s", h["source"], h["media_id"], h["media_type"]))
 	}
-	eq(t, "results", fmt.Sprint(got), "[tvdb:8000:anime tmdb:400:anime_movie anilist:14:anime]")
+	eq(t, "results", fmt.Sprint(got), "[tvdb:8000:anime anilist:14:anime]")
+
+	res, err = reg.Search(ctx, "anime_movie", "", "some", 1, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got = nil
+	for _, h := range providers.List(res, "results") {
+		got = append(got, fmt.Sprintf("%s:%v:%s", h["source"], h["media_id"], h["media_type"]))
+	}
+	eq(t, "film results", fmt.Sprint(got), "[tmdb:400:anime_movie]")
 }
 
 func TestTVDBShowReleasesAndOngoingRefresh(t *testing.T) {

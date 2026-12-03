@@ -56,12 +56,14 @@ query (
     $page: Int
     $perPage: Int
     $isAdult: Boolean
+    $formatIn: [MediaFormat]
+    $formatNotIn: [MediaFormat]
 ) {
     Page(page: $page, perPage: $perPage) {
         pageInfo {
             hasNextPage
         }
-        media(search: $search, type: $type, isAdult: $isAdult, sort: SEARCH_MATCH) {
+        media(search: $search, type: $type, isAdult: $isAdult, format_in: $formatIn, format_not_in: $formatNotIn, sort: SEARCH_MATCH) {
             ...MediaCard
         }
     }
@@ -256,10 +258,25 @@ type media struct {
 
 // Search searches AniList for "anime" or "manga".
 func (c *Client) Search(ctx context.Context, mediaType, query string, page int, showAdult bool) (providers.SearchPage, error) {
+	return c.SearchFormats(ctx, mediaType, query, page, showAdult, Formats{})
+}
+
+// Formats narrows a search by AniList media format (TV, MOVIE, OVA, ...):
+// In keeps only those formats, NotIn drops them. Empty means no filter.
+type Formats struct {
+	In, NotIn []string
+}
+
+// SearchFormats is Search limited to some media formats, so an anime movie
+// search returns only films and an anime search no films.
+func (c *Client) SearchFormats(ctx context.Context, mediaType, query string, page int, showAdult bool, f Formats) (providers.SearchPage, error) {
 	if page < 1 {
 		page = 1
 	}
 	key := fmt.Sprintf("search_%s_%s_%s_%d_%s", Source, mediaType, query, page, pyBool(showAdult))
+	if len(f.In) > 0 || len(f.NotIn) > 0 {
+		key += "_in" + strings.Join(f.In, ",") + "_not" + strings.Join(f.NotIn, ",")
+	}
 	var out providers.SearchPage
 	err := c.base.Cached(ctx, key, cacheTTL, &out, func() (any, error) {
 		variables := map[string]any{
@@ -267,6 +284,13 @@ func (c *Client) Search(ctx context.Context, mediaType, query string, page int, 
 			"type":    strings.ToUpper(mediaType),
 			"page":    page,
 			"perPage": PerPage,
+		}
+		// Left out when empty: a null list would filter instead of being ignored.
+		if len(f.In) > 0 {
+			variables["formatIn"] = f.In
+		}
+		if len(f.NotIn) > 0 {
+			variables["formatNotIn"] = f.NotIn
 		}
 		// AniList filters by null instead of ignoring it, so leave it out to get all.
 		if !c.cfg.AniListNSFW || !showAdult {

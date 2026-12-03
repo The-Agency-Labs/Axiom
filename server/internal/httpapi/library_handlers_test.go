@@ -745,3 +745,26 @@ func TestLibraryScoreClearAndMovieRewatch(t *testing.T) {
 		t.Errorf("bad date: %d", code)
 	}
 }
+
+func TestSearchMarksTrackedTitles(t *testing.T) {
+	le := newLibraryEnv(t)
+	le.addShows()
+	code, body := le.post("/api/v1/library", map[string]any{"media_type": "movie", "source": "tmdb", "media_id": "300", "status": "Completed"})
+	le.expect(code, 200, body, "track")
+	for _, path := range []string{"/api/v1/search?media_type=movie&q=plain", "/api/v1/search?media_type=all&q=plain&types=movie"} {
+		code, body = le.get(path)
+		res := libraryList(le.expect(code, 200, body, path)["results"])
+		if len(res) != 1 {
+			t.Fatalf("%s: %v", path, res)
+		}
+		lib := libraryMap(libraryMap(res[0])["library"])
+		if lib["status"] != "Completed" || lib["media_type"] != "movie" || lib["entry_id"] == nil {
+			t.Errorf("%s: library = %v", path, lib)
+		}
+	}
+	code, body = le.get("/api/v1/search?media_type=movie&q=film")
+	res := libraryList(le.expect(code, 200, body, "untracked")["results"])
+	if len(res) != 1 || libraryMap(res[0])["library"] != nil {
+		t.Errorf("untracked film: %v", res)
+	}
+}

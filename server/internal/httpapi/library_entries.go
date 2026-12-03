@@ -114,6 +114,11 @@ func (s *Server) libraryRegisterEntries(mux *http.ServeMux) {
 			}
 			return nil, libraryError(err, "Search provider")
 		}
+		if u := auth.User(r.Context()); u != nil {
+			if err := s.markInLibrary(r.Context(), u.ID, res); err != nil {
+				return nil, err
+			}
+		}
 		return res, nil
 	})))
 

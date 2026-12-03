@@ -1,14 +1,14 @@
 <script lang="ts">
-	import { Check, LayoutGrid, Plus, Search, SearchX, X } from '@lucide/svelte';
+	import { LayoutGrid, Plus, Search, SearchX, X } from '@lucide/svelte';
 	import { page } from '$app/state';
 	import { get, qs } from '#lib/api.ts';
 	import Cover from '#lib/components/Cover.svelte';
 	import TrackSheet from '#lib/components/library/TrackSheet.svelte';
-	import { isMediaType, MEDIA, SOURCE_NAMES, titleHref } from '#lib/media.ts';
+	import { isMediaType, MEDIA, NO_STATUS, SOURCE_NAMES, titleHref } from '#lib/media.ts';
 	import { net } from '#lib/offline.svelte.ts';
 	import { enabledTypes } from '#lib/settings.svelte.ts';
 	import type { MediaType, SearchResult } from '#lib/types.ts';
-	import { Button, Chip, ChipRow, EmptyState, IconButton, ListRow, Skeleton } from '#lib/ui/index.ts';
+	import { Button, Chip, ChipRow, EmptyState, IconButton, ListRow, Skeleton, StatusBadge } from '#lib/ui/index.ts';
 
 	interface SearchPage {
 		results?: SearchResult[];
@@ -25,7 +25,6 @@
 	let pages = $state({ page: 1, total: 1 });
 	let loading = $state(false);
 	let error = $state(false);
-	let added = $state(new Set<string>());
 	let trackFor = $state<SearchResult | null>(null);
 	let trackOpen = $state(false);
 	let seq = 0;
@@ -163,14 +162,23 @@
 		<ul class="divide-y divide-line overflow-hidden rounded-[var(--radius-card)] border border-line bg-surface {loading ? 'opacity-60' : ''}">
 			{#each results as r (key(r))}
 				<li class="flex items-center pr-2">
-					<ListRow href={titleHref(r, r.media_type)} title={r.title} subtitle={subtitle(r)} class="min-w-0 flex-1">
+					<ListRow
+						href={r.library ? titleHref(r, r.library.media_type, r.library.entry_id) : titleHref(r, r.media_type)}
+						title={r.title} subtitle={subtitle(r)} class="min-w-0 flex-1">
+						{#snippet below()}
+							{#if r.library}
+								{#if NO_STATUS.has(r.library.media_type)}
+									<span class="inline-flex rounded-full border border-line bg-surface px-2.5 py-1 text-xs font-medium text-muted">In library</span>
+								{:else}
+									<StatusBadge status={r.library.status} />
+								{/if}
+							{/if}
+						{/snippet}
 						{#snippet leading()}
 							<Cover src={r.image} title={r.title} type={r.media_type} class="aspect-[2/3] w-12 shrink-0 rounded-lg" />
 						{/snippet}
 					</ListRow>
-					{#if added.has(key(r))}
-						<span class="grid size-11 shrink-0 place-items-center text-success" role="img" aria-label="Tracked"><Check class="size-5" /></span>
-					{:else}
+					{#if !r.library}
 						<IconButton
 							icon={Plus}
 							label="Track {r.title}"
@@ -192,4 +200,11 @@
 	{/if}
 </div>
 
-<TrackSheet bind:open={trackOpen} result={trackFor} ontracked={(r) => (added = new Set([...added, key(r)]))} />
+<TrackSheet
+	bind:open={trackOpen}
+	result={trackFor}
+	ontracked={(r, entry) =>
+		(results = (results ?? []).map((x) =>
+			key(x) === key(r) ? { ...x, library: { entry_id: entry.id, status: entry.status, media_type: entry.media_type ?? r.media_type } } : x
+		))}
+/>

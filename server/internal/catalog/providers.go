@@ -49,6 +49,7 @@ type AniList interface {
 	Anime(ctx context.Context, id string) (Metadata, error)
 	Manga(ctx context.Context, id string) (Metadata, error)
 	Search(ctx context.Context, mediaType, query string, page int, showAdult bool) (SearchPage, error)
+	SearchFormats(ctx context.Context, mediaType, query string, page int, showAdult bool, f anilist.Formats) (SearchPage, error)
 	EpisodeMedia(ctx context.Context, source, id string) anilist.EpisodeMedia
 	Credits(ctx context.Context, source, id string) ([]anilist.VoiceCredit, error)
 	GraphQL(ctx context.Context, query string, variables map[string]any) (json.RawMessage, error)

@@ -12,6 +12,7 @@ import (
 
 	"github.com/the-agency-labs/axiom/server/internal/catalog/mappings"
 	"github.com/the-agency-labs/axiom/server/internal/providers"
+	"github.com/the-agency-labs/axiom/server/internal/providers/anilist"
 )
 
 // Registry dispatches metadata and search by (kind, source) to the provider
@@ -162,7 +163,7 @@ func (r *Registry) Search(ctx context.Context, kind, source, query string, page 
 		switch source {
 		case SourceAniList:
 			if p.AniList != nil {
-				return p.AniList.Search(ctx, "anime", query, page, showAdult)
+				return p.AniList.SearchFormats(ctx, "anime", query, page, showAdult, animeFormats(kind))
 			}
 		case SourceMAL:
 			if p.MAL != nil {
@@ -265,11 +266,20 @@ func (r *Registry) searchShows(ctx context.Context, kind, query string, page int
 // a film (and for anime_movie any hit with a TMDB film) becomes a TMDB film;
 // several cours of one show collapse into one result. Hits with no match stay
 // AniList results (count-based anime).
+// animeFormats is the AniList format filter for an anime kind: films only
+// for anime movies, everything but films for anime.
+func animeFormats(kind string) anilist.Formats {
+	if kind == KindAnimeMovie {
+		return anilist.Formats{In: []string{"MOVIE"}}
+	}
+	return anilist.Formats{NotIn: []string{"MOVIE"}}
+}
+
 func (r *Registry) searchAnime(ctx context.Context, kind, query string, page int, showAdult bool) (SearchPage, error) {
 	if r.P.AniList == nil {
 		return nil, unsupported(kind, "")
 	}
-	res, err := r.P.AniList.Search(ctx, "anime", query, page, showAdult)
+	res, err := r.P.AniList.SearchFormats(ctx, "anime", query, page, showAdult, animeFormats(kind))
 	if err != nil || r.Mappings == nil {
 		return res, err
 	}
@@ -280,11 +290,12 @@ func (r *Registry) searchAnime(ctx context.Context, kind, query string, page int
 		m, _ := r.Mappings.Lookup(ctx, SourceAniList, idString(hit["media_id"]))
 		var placedID int64
 		placedSource := SourceTMDB
-		hitKind := KindAnime
 		if m != nil {
 			switch {
-			case m.TmdbMovie.Valid && (kind == KindAnimeMovie || toUpper(m.Kind) == "MOVIE" || (!m.TvdbID.Valid && !m.TmdbTv.Valid)):
-				placedID, hitKind = m.TmdbMovie.Int64, KindAnimeMovie
+			case kind == KindAnimeMovie:
+				if m.TmdbMovie.Valid {
+					placedID = m.TmdbMovie.Int64
+				}
 			case m.TvdbID.Valid && r.P.TVDB != nil:
 				placedID, placedSource = m.TvdbID.Int64, SourceTVDB
 			case m.TmdbTv.Valid && r.P.TVDB == nil: // no TVDB key: the old TMDB behaviour
@@ -294,13 +305,13 @@ func (r *Registry) searchAnime(ctx context.Context, kind, query string, page int
 		if placedID != 0 {
 			hit["source"] = placedSource
 			hit["media_id"] = placedID
-			key := hitKind + ":" + placedSource + ":" + strconv.FormatInt(placedID, 10)
+			key := kind + ":" + placedSource + ":" + strconv.FormatInt(placedID, 10)
 			if seen[key] {
 				continue
 			}
 			seen[key] = true
 		}
-		hit["media_type"] = hitKind
+		hit["media_type"] = kind // AniList already kept only this kind's formats
 		out = append(out, hit)
 	}
 	page2 := copyMap(res)

@@ -13,6 +13,7 @@
 		onclick,
 		chevron,
 		leading,
+		below,
 		trailing,
 		class: className = ''
 	}: {
@@ -23,6 +24,8 @@
 		/** Defaults to true for links. */
 		chevron?: boolean;
 		leading?: Snippet;
+		/** Extra content under the subtitle (e.g. a status badge). */
+		below?: Snippet;
 		trailing?: Snippet;
 		class?: string;
 	} = $props();
@@ -38,6 +41,7 @@
 	<span class="min-w-0 flex-1">
 		<span class="block truncate text-[0.9375rem] font-medium">{title}</span>
 		{#if subtitle}<span class="line-clamp-2 text-[0.8125rem] text-muted">{subtitle}</span>{/if}
+		{#if below}<span class="mt-1 block empty:hidden">{@render below()}</span>{/if}
 	</span>
 	{#if trailing}{@render trailing()}{/if}
 	{#if showChevron}<ChevronRight class="size-4 shrink-0 text-faint" />{/if}

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -49,6 +50,28 @@ func (f *fakeAniList) Manga(_ context.Context, id string) (catalog.Metadata, err
 func (f *fakeAniList) Search(_ context.Context, mt, q string, page int, adult bool) (catalog.SearchPage, error) {
 	f.calls = append(f.calls, "search:"+mt)
 	return f.searches, nil
+}
+
+// SearchFormats filters the canned hits by their "format" (TV when unset).
+func (f *fakeAniList) SearchFormats(_ context.Context, mt, q string, page int, adult bool, fm anilist.Formats) (catalog.SearchPage, error) {
+	f.calls = append(f.calls, "search:"+mt)
+	var kept []providers.Metadata
+	for _, h := range providers.List(f.searches, "results") {
+		format := providers.Str(h, "format")
+		if format == "" {
+			format = "TV"
+		}
+		if (len(fm.In) > 0 && !slices.Contains(fm.In, format)) || slices.Contains(fm.NotIn, format) {
+			continue
+		}
+		kept = append(kept, h)
+	}
+	out := catalog.SearchPage{}
+	for k, v := range f.searches {
+		out[k] = v
+	}
+	out["results"] = kept
+	return out, nil
 }
 func (f *fakeAniList) EpisodeMedia(context.Context, string, string) anilist.EpisodeMedia {
 	return f.media
@@ -204,7 +227,7 @@ func TestAnimeSearchPlacesHitsInTMDB(t *testing.T) {
 	al := &fakeAniList{searches: catalog.SearchPage{"page": 1, "results": []providers.Metadata{
 		{"media_id": 11, "source": "anilist", "media_type": "anime", "title": "Cour 1"},
 		{"media_id": 12, "source": "anilist", "media_type": "anime", "title": "Cour 2"},
-		{"media_id": 13, "source": "anilist", "media_type": "anime", "title": "The Film"},
+		{"media_id": 13, "source": "anilist", "media_type": "anime", "title": "The Film", "format": "MOVIE"},
 		{"media_id": 99, "source": "anilist", "media_type": "anime", "title": "Unmapped"},
 	}}}
 	reg := catalog.NewRegistry(catalog.Providers{AniList: al}, env.Mappings)
@@ -213,15 +236,25 @@ func TestAnimeSearchPlacesHitsInTMDB(t *testing.T) {
 		t.Fatal(err)
 	}
 	res := providers.List(page, "results")
-	if len(res) != 3 {
-		t.Fatalf("results = %v (two cours of one show collapse)", res)
+	if len(res) != 2 {
+		t.Fatalf("results = %v (two cours of one show collapse, the film is left out)", res)
 	}
-	want := [][3]string{{"tmdb", "100", "anime"}, {"tmdb", "300", "anime_movie"}, {"anilist", "99", "anime"}}
+	want := [][3]string{{"tmdb", "100", "anime"}, {"anilist", "99", "anime"}}
 	for i, w := range want {
 		got := [3]string{providers.Str(res[i], "source"), idString(res[i]["media_id"]), providers.Str(res[i], "media_type")}
 		if got != w {
 			t.Errorf("result %d = %v, want %v", i, got, w)
 		}
+	}
+
+	// An anime movie search returns only the film.
+	page, err = reg.Search(ctx, "anime_movie", "", "q", 1, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res = providers.List(page, "results")
+	if len(res) != 1 || providers.Str(res[0], "source") != "tmdb" || idString(res[0]["media_id"]) != "300" || providers.Str(res[0], "media_type") != "anime_movie" {
+		t.Errorf("anime movie results = %v, want only tmdb:300", res)
 	}
 }
 
