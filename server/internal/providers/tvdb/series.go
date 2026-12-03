@@ -89,7 +89,7 @@ type extended struct {
 
 // pickBackground chooses the series background (artwork type 3) to show as
 // the title page banner: textless art (no language) first, then English, each
-// by TVDB's score.
+// full HD (1920 wide or more) before smaller, then by TVDB's score.
 func pickBackground(arts []map[string]any) string {
 	best, bestRank, bestScore := "", -1, -1
 	for _, a := range arts {
@@ -106,6 +106,12 @@ func pickBackground(arts []map[string]any) string {
 			rank = 2
 		case "eng":
 			rank = 1
+		}
+		// Within a language, full HD art beats smaller art (old 1280x720
+		// fan art looks soft as a wide banner), then the community score.
+		rank *= 2
+		if fint(a, "width") >= 1920 {
+			rank++
 		}
 		if score := fint(a, "score"); rank > bestRank || (rank == bestRank && score > bestScore) {
 			best, bestRank, bestScore = img, rank, score

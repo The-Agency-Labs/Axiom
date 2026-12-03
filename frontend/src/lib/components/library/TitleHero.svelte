@@ -41,13 +41,21 @@
 
 	const meta = $derived(MEDIA[kind] ?? MEDIA.tv);
 	const showNative = $derived(!!nativeTitle && nativeTitle !== title);
+	// TMDB banners are stored at 1280 wide, which is soft on wide or sharp screens:
+	// offer TMDB's other sizes and let the browser pick (original is usually 1920+).
+	const TMDB_W1280 = 'image.tmdb.org/t/p/w1280/';
+	const backdropSrcset = $derived(
+		backdrop?.includes(TMDB_W1280)
+			? `${backdrop.replace(TMDB_W1280, 'image.tmdb.org/t/p/w780/')} 780w, ${backdrop} 1280w, ${backdrop.replace(TMDB_W1280, 'image.tmdb.org/t/p/original/')} 1920w`
+			: undefined
+	);
 </script>
 
 <header class="relative -mx-4 -mt-5 overflow-hidden px-4 pt-5 pb-4 sm:-mx-6 sm:px-6 lg:-mx-10 lg:-mt-10 lg:px-10 lg:pt-10">
 	{#if backdrop}
 		<!-- The provider's banner, sharp, fading into the page under the title. -->
 		<div class="pointer-events-none absolute inset-x-0 top-0 aspect-video max-h-[28rem] w-full" aria-hidden="true">
-			<img src={backdrop} alt="" class="h-full w-full object-cover object-top" />
+			<img src={backdrop} srcset={backdropSrcset} sizes="100vw" alt="" class="h-full w-full object-cover object-top" />
 			<div class="absolute inset-0 bg-gradient-to-b from-canvas/30 via-canvas/10 to-canvas"></div>
 		</div>
 	{:else if image && !image.includes('none.svg')}

@@ -18,6 +18,12 @@ func TestPickBackground(t *testing.T) {
 	if got := pickBackground(arts[:3]); got != artworkHost+"/eng.jpg" {
 		t.Fatalf("without textless: got %q", got)
 	}
+	// Full HD art beats a higher-scored small one in the same language.
+	hd := append([]map[string]any{}, arts...)
+	hd = append(hd, map[string]any{"type": float64(3), "image": "/clean-hd.jpg", "language": nil, "score": float64(5), "width": float64(1920)})
+	if got := pickBackground(hd); got != artworkHost+"/clean-hd.jpg" {
+		t.Fatalf("full HD: got %q", got)
+	}
 	if got := pickBackground(arts[:1]); got != "" {
 		t.Fatalf("no background: got %q", got)
 	}
