@@ -39,7 +39,7 @@ type Banners struct {
 	Client *http.Client
 
 	once    sync.Once
-	queue   chan []string
+	queue   chan bannerJob
 	mu      sync.Mutex
 	pending map[string]bool
 }
@@ -65,29 +65,9 @@ func (b *Banners) Pick(ctx context.Context, candidates []string) string {
 	if ok, err := b.Cache.Get(ctx, key, &best); err == nil && ok {
 		return best
 	}
-	b.once.Do(func() {
-		b.queue = make(chan []string, 256)
-		b.pending = map[string]bool{}
-		go b.work()
-	})
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if b.pending[key] {
-		return ""
-	}
-	select {
-	case b.queue <- append([]string(nil), candidates...):
-		b.pending[key] = true
-	default: // full: asked again on a later visit
-	}
-	return ""
-}
-
-func (b *Banners) work() {
-	for candidates := range b.queue {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-		key := bannerKey(candidates)
-		best, err := b.Sharpest(ctx, candidates)
+	cands := append([]string(nil), candidates...)
+	b.enqueue(key, func(ctx context.Context) {
+		best, err := b.Sharpest(ctx, cands)
 		ttl := bannerTTL
 		if err != nil {
 			slog.WarnContext(ctx, "catalog: banner sharpness", "err", err)
@@ -96,9 +76,84 @@ func (b *Banners) work() {
 		if err := b.Cache.Set(ctx, key, best, ttl); err != nil {
 			slog.WarnContext(ctx, "catalog: banner sharpness: cache", "err", err)
 		}
+	})
+	return ""
+}
+
+// A banner is good enough to show alone (with no sharper one to choose) when
+// it fills a desktop header without stretching and has real fine detail;
+// enlarged art scores well under bannerMinDetail.
+const (
+	bannerMinWidth  = 1500
+	bannerMinDetail = 2.0
+)
+
+type bannerQuality struct {
+	Width  int     `json:"width"`
+	Detail float64 `json:"detail"`
+}
+
+func (q bannerQuality) good() bool { return q.Width >= bannerMinWidth && q.Detail >= bannerMinDetail }
+
+// Good reports whether a single banner is sharp enough to show. Until it has
+// been measured (in the background) it is not.
+func (b *Banners) Good(ctx context.Context, u string) bool {
+	if b == nil || u == "" {
+		return false
+	}
+	key := bannerQualityPrefix + bannerKey([]string{u})
+	var q bannerQuality
+	if ok, err := b.Cache.Get(ctx, key, &q); err == nil && ok {
+		return q.good()
+	}
+	b.enqueue(key, func(ctx context.Context) {
+		detail, width, err := b.measure(ctx, u)
+		ttl := bannerTTL
+		if err != nil {
+			slog.WarnContext(ctx, "catalog: banner quality", "err", err)
+			ttl = bannerRetryTTL
+		}
+		if err := b.Cache.Set(ctx, key, bannerQuality{Width: width, Detail: detail}, ttl); err != nil {
+			slog.WarnContext(ctx, "catalog: banner quality: cache", "err", err)
+		}
+	})
+	return false
+}
+
+const bannerQualityPrefix = "quality_"
+
+// enqueue runs job in the background worker unless the same key is already
+// waiting. A full queue drops the job; it is asked again on a later visit.
+func (b *Banners) enqueue(key string, job func(context.Context)) {
+	b.once.Do(func() {
+		b.queue = make(chan bannerJob, 256)
+		b.pending = map[string]bool{}
+		go b.work()
+	})
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.pending[key] {
+		return
+	}
+	select {
+	case b.queue <- bannerJob{key, job}:
+		b.pending[key] = true
+	default:
+	}
+}
+
+type bannerJob struct {
+	key string
+	run func(context.Context)
+}
+
+func (b *Banners) work() {
+	for j := range b.queue {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		j.run(ctx)
 		cancel()
 		b.mu.Lock()
-		delete(b.pending, key)
+		delete(b.pending, j.key)
 		b.mu.Unlock()
 	}
 }
@@ -110,7 +165,7 @@ func (b *Banners) Sharpest(ctx context.Context, candidates []string) (string, er
 	best, bestScore := "", -1.0
 	var firstErr error
 	for _, u := range candidates {
-		score, err := b.measure(ctx, u)
+		score, _, err := b.measure(ctx, u)
 		if err != nil {
 			if firstErr == nil {
 				firstErr = err
@@ -130,24 +185,25 @@ func (b *Banners) Sharpest(ctx context.Context, candidates []string) (string, er
 	return best, nil
 }
 
-func (b *Banners) measure(ctx context.Context, u string) (float64, error) {
+// measure downloads an image and returns its fine detail and width.
+func (b *Banners) measure(ctx context.Context, u string) (float64, int, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	resp, err := b.Client.Do(req)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return 0, fmt.Errorf("%s: HTTP %d", u, resp.StatusCode)
+		return 0, 0, fmt.Errorf("%s: HTTP %d", u, resp.StatusCode)
 	}
 	img, _, err := image.Decode(io.LimitReader(resp.Body, bannerMaxBytes))
 	if err != nil {
-		return 0, fmt.Errorf("%s: %w", u, err)
+		return 0, 0, fmt.Errorf("%s: %w", u, err)
 	}
-	return Detail(img), nil
+	return Detail(img), img.Bounds().Dx(), nil
 }
 
 // Detail measures fine detail: the mean difference between each pixel's

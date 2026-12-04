@@ -526,27 +526,17 @@ func TestMovieSearchLeavesOutAnimeFilms(t *testing.T) {
 	}
 }
 
-func TestMangaGetsTheAniListBanner(t *testing.T) {
+func TestMangaBannerWaitsForItsQualityCheck(t *testing.T) {
 	al := &fakeAniList{graphql: `{"Media":{"bannerImage":"https://anilist/banner.jpg"}}`}
 	reg := catalog.NewRegistry(catalog.Providers{AniList: al, MAL: malFake{named{"mal"}}, MangaUpdates: muFake{named{"mu"}}}, nil)
-	meta, err := reg.Metadata(ctx, "manga", "mal", "13")
-	if err != nil {
-		t.Fatal(err)
-	}
-	eq(t, "MAL manga banner", meta["backdrop"], any("https://anilist/banner.jpg"))
-	// MangaUpdates titles have no AniList id to look up.
-	meta, err = reg.Metadata(ctx, "manga", "mangaupdates", "13")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := meta["backdrop"]; ok {
-		t.Errorf("MangaUpdates manga got a banner: %v", meta["backdrop"])
-	}
-	// No banner on AniList: none.
-	al2 := &fakeAniList{graphql: `{"Media":{"bannerImage":null}}`}
-	reg2 := catalog.NewRegistry(catalog.Providers{AniList: al2, MAL: malFake{named{"mal"}}}, nil)
-	meta, _ = reg2.Metadata(ctx, "manga", "mal", "14")
-	if _, ok := meta["backdrop"]; ok {
-		t.Errorf("no banner: %v", meta["backdrop"])
+	// No quality check available: never shown.
+	for _, src := range []string{"mal", "mangaupdates"} {
+		meta, err := reg.Metadata(ctx, "manga", src, "13")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := meta["backdrop"]; ok {
+			t.Errorf("%s manga got an unchecked banner: %v", src, meta["backdrop"])
+		}
 	}
 }

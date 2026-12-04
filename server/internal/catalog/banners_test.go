@@ -19,8 +19,9 @@ import (
 
 // art draws 192x108 of random shapes; enlarged draws the same at a fifth of
 // the size and scales it back up, like fan art enlarged from a small image.
-func art(seed int64, enlarged bool) image.Image {
-	const w, h = 192, 108
+func art(seed int64, enlarged bool) image.Image { return artSized(seed, enlarged, 192, 108) }
+
+func artSized(seed int64, enlarged bool, w, h int) image.Image {
 	rng := rand.New(rand.NewSource(seed))
 	src := image.NewGray(image.Rect(0, 0, w, h))
 	for y := range h {
@@ -124,5 +125,55 @@ func TestBannersPickTheSharpestInTheBackground(t *testing.T) {
 	var none *catalog.Banners
 	if got := none.Pick(ctx, cands); got != "" {
 		t.Errorf("nil banners = %q", got)
+	}
+}
+
+func TestBannersGoodNeedsWidthAndDetail(t *testing.T) {
+	jpg := func(img image.Image) []byte {
+		var b bytes.Buffer
+		if err := jpeg.Encode(&b, img, &jpeg.Options{Quality: 95}); err != nil {
+			t.Fatal(err)
+		}
+		return b.Bytes()
+	}
+	// Soft: a smooth wash with no edges at pixel scale, like enlarged art.
+	soft := image.NewGray(image.Rect(0, 0, 1600, 340))
+	for y := range 340 {
+		for x := range 1600 {
+			soft.SetGray(x, y, color.Gray{uint8(x * 255 / 1600)})
+		}
+	}
+	files := map[string][]byte{
+		"/sharp.jpg": jpg(artSized(4, false, 1600, 340)),
+		"/soft.jpg":  jpg(soft),
+		"/small.jpg": jpg(artSized(6, false, 1200, 250)),
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write(files[r.URL.Path]) }))
+	defer srv.Close()
+	cache := &memCache{m: map[string][]byte{}}
+	b := catalog.NewBanners(cache)
+	want := map[string]bool{"/sharp.jpg": true, "/soft.jpg": false, "/small.jpg": false}
+	for name := range want {
+		if b.Good(ctx, srv.URL+name) {
+			t.Fatalf("%s good before it was measured", name)
+		}
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		cache.mu.Lock()
+		n := len(cache.m)
+		cache.mu.Unlock()
+		if n == len(want) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("measured %d of %d", n, len(want))
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	for name, w := range want {
+		if got := b.Good(ctx, srv.URL+name); got != w {
+			t.Errorf("%s: good = %v, want %v", name, got, w)
+		}
 	}
 }

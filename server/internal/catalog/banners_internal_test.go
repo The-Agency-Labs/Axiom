@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"testing"
 	"time"
+
+	"github.com/the-agency-labs/axiom/server/internal/providers/anilist"
 )
 
 type mapCache map[string][]byte
@@ -47,4 +49,48 @@ func TestSharpestBackdropSwapsInTheMeasuredBanner(t *testing.T) {
 	if none["backdrop"] != "https://art/a.jpg" {
 		t.Errorf("no picker: %v", none["backdrop"])
 	}
+}
+
+func TestMangaBannerOnlyWhenGoodEnough(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name string
+		q    bannerQuality
+		want bool
+	}{
+		{"sharp and wide", bannerQuality{Width: 1900, Detail: 4.5}, true},
+		{"enlarged", bannerQuality{Width: 1900, Detail: 0.7}, false},
+		{"too small", bannerQuality{Width: 1255, Detail: 3.9}, false},
+	} {
+		url := "https://anilist/" + tc.name + ".jpg"
+		cache := mapCache{}
+		cache.Set(ctx, bannerQualityPrefix+bannerKey([]string{url}), tc.q, time.Hour)
+		r := &Registry{Banners: NewBanners(cache)}
+		r.P.AniList = fixedGraphQL(`{"Media":{"bannerImage":"` + url + `"}}`)
+		meta := r.withMangaBanner(ctx, SourceMAL, "13", Metadata{"title": "x"})
+		if got := meta["backdrop"] == url; got != tc.want {
+			t.Errorf("%s: backdrop = %v", tc.name, meta["backdrop"])
+		}
+	}
+}
+
+// fixedGraphQL is an AniList client that answers every GraphQL query with one body.
+type fixedGraphQL string
+
+func (f fixedGraphQL) GraphQL(context.Context, string, map[string]any) (json.RawMessage, error) {
+	return json.RawMessage(f), nil
+}
+func (fixedGraphQL) Anime(context.Context, string) (Metadata, error) { return nil, nil }
+func (fixedGraphQL) Manga(context.Context, string) (Metadata, error) { return nil, nil }
+func (fixedGraphQL) Search(context.Context, string, string, int, bool) (SearchPage, error) {
+	return nil, nil
+}
+func (fixedGraphQL) SearchFormats(context.Context, string, string, int, bool, anilist.Formats) (SearchPage, error) {
+	return nil, nil
+}
+func (fixedGraphQL) EpisodeMedia(context.Context, string, string) anilist.EpisodeMedia {
+	return anilist.EpisodeMedia{}
+}
+func (fixedGraphQL) Credits(context.Context, string, string) ([]anilist.VoiceCredit, error) {
+	return nil, nil
 }

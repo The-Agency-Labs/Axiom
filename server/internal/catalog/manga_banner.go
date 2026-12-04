@@ -18,7 +18,7 @@ query ($id: Int, $idMal: Int) {
 }`
 
 // withMangaBanner adds AniList's banner to a MAL or AniList manga as its
-// backdrop. Answers are remembered for the process (a manga without one
+// backdrop, when it is sharp enough (see Banners.Good). Answers are remembered for the process (a manga without one
 // included); when AniList can't be asked the manga goes without until the
 // next read.
 func (r *Registry) withMangaBanner(ctx context.Context, source, id string, meta Metadata) Metadata {
@@ -64,7 +64,9 @@ func (r *Registry) withMangaBanner(ctx context.Context, source, id string, meta 
 		r.mangaBanners.Store(key, s)
 		banner = s
 	}
-	if banner == "" {
+	// AniList has one banner per manga, often small or enlarged art: shown
+	// only once measured good enough, else the page keeps the blurred cover.
+	if banner == "" || !r.Banners.Good(ctx, banner.(string)) {
 		return meta
 	}
 	out := copyMap(meta)
