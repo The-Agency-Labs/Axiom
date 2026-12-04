@@ -23,7 +23,8 @@ type Registry struct {
 	// Banners picks the sharpest show background; nil keeps the provider's pick.
 	Banners *Banners
 
-	romajiByID sync.Map // AniList id -> romanized title
+	romajiByID   sync.Map // AniList id -> romanized title
+	mangaBanners sync.Map // "source:id" -> AniList banner ("" when it has none)
 }
 
 // NewRegistry returns a Registry. mappings may be nil (no anime enrichment or
@@ -107,11 +108,19 @@ func (r *Registry) Metadata(ctx context.Context, kind, source, id string) (Metad
 			}
 		case SourceAniList:
 			if p.AniList != nil {
-				return p.AniList.Manga(ctx, id)
+				meta, err := p.AniList.Manga(ctx, id)
+				if err != nil {
+					return nil, err
+				}
+				return r.withMangaBanner(ctx, source, id, meta), nil
 			}
 		case SourceMAL:
 			if p.MAL != nil {
-				return p.MAL.Manga(ctx, id)
+				meta, err := p.MAL.Manga(ctx, id)
+				if err != nil {
+					return nil, err
+				}
+				return r.withMangaBanner(ctx, source, id, meta), nil
 			}
 		}
 	case KindComic:

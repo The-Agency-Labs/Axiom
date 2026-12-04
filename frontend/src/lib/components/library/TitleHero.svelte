@@ -26,7 +26,7 @@
 		title: string;
 		nativeTitle?: string;
 		image?: string | null;
-		/** Wide background art from the provider (TMDB, TVDB, IGDB), when it has one. */
+		/** Wide background art from the provider (TMDB, TVDB, IGDB; AniList for manga), when it has one. */
 		backdrop?: string | null;
 		year?: string | null;
 		genres?: string[];
@@ -41,6 +41,8 @@
 
 	const meta = $derived(MEDIA[kind] ?? MEDIA.tv);
 	const showNative = $derived(!!nativeTitle && nativeTitle !== title);
+	// Manga banners (AniList) are long strips (1900x400): shown whole at their own shape, not cropped to 16:9.
+	const strip = $derived(kind === 'manga');
 	// TMDB banners are stored at 1280 wide, which is soft on wide or sharp screens:
 	// offer TMDB's other sizes and let the browser pick (original is usually 1920+).
 	const TMDB_W1280 = 'image.tmdb.org/t/p/w1280/';
@@ -54,8 +56,8 @@
 <header class="relative -mx-4 -mt-5 overflow-hidden px-4 pt-5 pb-4 sm:-mx-6 sm:px-6 lg:-mx-10 lg:-mt-10 lg:px-10 lg:pt-10">
 	{#if backdrop}
 		<!-- The provider's banner, sharp, fading into the page under the title. -->
-		<div class="pointer-events-none absolute inset-x-0 top-0 aspect-video max-h-[28rem] w-full" aria-hidden="true">
-			<img src={backdrop} srcset={backdropSrcset} sizes="100vw" alt="" class="h-full w-full object-cover object-top" />
+		<div class="pointer-events-none absolute inset-x-0 top-0 w-full {strip ? 'aspect-[19/4]' : 'aspect-video max-h-[28rem]'}" aria-hidden="true">
+			<img src={backdrop} srcset={backdropSrcset} sizes="100vw" alt="" class="h-full w-full object-cover {strip ? 'object-center' : 'object-top'}" />
 			<div class="absolute inset-0 bg-gradient-to-b from-canvas/30 via-canvas/10 to-canvas"></div>
 		</div>
 	{:else if image && !image.includes('none.svg')}
@@ -68,7 +70,7 @@
 	<div class="relative">
 		<IconButton icon={ArrowLeft} label="Back" variant="surface" class="-ml-1 bg-canvas/60 backdrop-blur" onclick={back} />
 
-		<div class="{backdrop ? 'mt-[22vw] sm:mt-40 lg:mt-56' : 'mt-3'} grid grid-cols-[7.5rem_1fr] gap-4 sm:grid-cols-[9rem_1fr] lg:grid-cols-[12rem_1fr] lg:gap-8">
+		<div class="{backdrop ? (strip ? 'mt-[6vw] sm:mt-10 lg:mt-14' : 'mt-[22vw] sm:mt-40 lg:mt-56') : 'mt-3'} grid grid-cols-[7.5rem_1fr] gap-4 sm:grid-cols-[9rem_1fr] lg:grid-cols-[12rem_1fr] lg:gap-8">
 			<Cover
 				src={image}
 				{title}
