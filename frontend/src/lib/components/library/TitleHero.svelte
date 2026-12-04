@@ -53,18 +53,20 @@
 	);
 </script>
 
-<header class="relative -mx-4 -mt-5 overflow-hidden px-4 pt-5 pb-4 sm:-mx-6 sm:px-6 lg:-mx-10 lg:-mt-10 lg:px-10 lg:pt-10">
+<header class="relative -mx-4 -mt-5 px-4 pt-5 pb-4 sm:-mx-6 sm:px-6 lg:-mx-10 lg:-mt-10 lg:px-10 lg:pt-10">
 	{#if backdrop}
-		<!-- The provider's banner, sharp, fading into the page under the title. -->
-		<div class="pointer-events-none absolute inset-x-0 top-0 w-full {strip ? 'aspect-[19/4]' : 'aspect-video max-h-[28rem]'}" aria-hidden="true">
+		<!-- The provider's banner, sharp, fading into the page under the title. It spans the whole
+		     main area (100cqw of <main>), not just the centred content column. -->
+		<div class="pointer-events-none absolute top-0 left-1/2 w-[100cqw] -translate-x-1/2 {strip ? 'aspect-[19/4]' : 'aspect-video max-h-[28rem]'}" aria-hidden="true">
 			<img src={backdrop} srcset={backdropSrcset} sizes="100vw" alt="" class="h-full w-full object-cover {strip ? 'object-center' : 'object-top'}" />
 			<div class="absolute inset-0 bg-gradient-to-b from-canvas/30 via-canvas/10 to-canvas"></div>
 		</div>
 	{:else if image && !image.includes('none.svg')}
-		<div class="pointer-events-none absolute inset-0 opacity-35" aria-hidden="true">
-			<img src={image} alt="" class="h-full w-full scale-125 object-cover blur-2xl" />
+		<!-- The blurred cover, also across the whole main area, clipped to the header's height. -->
+		<div class="pointer-events-none absolute inset-y-0 left-1/2 w-[100cqw] -translate-x-1/2 overflow-hidden" aria-hidden="true">
+			<img src={image} alt="" class="h-full w-full scale-125 object-cover opacity-35 blur-2xl" />
+			<div class="absolute inset-0 bg-gradient-to-b from-transparent via-canvas/60 to-canvas"></div>
 		</div>
-		<div class="pointer-events-none absolute inset-0 bg-gradient-to-b from-transparent via-canvas/60 to-canvas" aria-hidden="true"></div>
 	{/if}
 
 	<div class="relative">

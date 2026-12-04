@@ -87,7 +87,7 @@
 		<OfflineBanner />
 		<main
 			id="main"
-			class="min-h-dvh pb-[calc(var(--spacing-tabbar)+env(safe-area-inset-bottom)+1.5rem)] lg:pb-10"
+			class="@container/main min-h-dvh overflow-x-clip pb-[calc(var(--spacing-tabbar)+env(safe-area-inset-bottom)+1.5rem)] lg:pb-10"
 		>
 			<div class="mx-auto max-w-7xl px-4 pt-5 sm:px-6 lg:px-10 lg:pt-8">
 				{#key page.route.id}
