@@ -168,6 +168,8 @@ export interface SearchResult {
 	title: string;
 	image: string;
 	release_year?: number | string | null;
+	/** The original (romanized) title, when it differs from the title shown. */
+	native_title?: string;
 	/** Set when the title is already in the library: the current entry and the kind it is tracked as. */
 	library?: { entry_id: number; status: Status; media_type: MediaType };
 }

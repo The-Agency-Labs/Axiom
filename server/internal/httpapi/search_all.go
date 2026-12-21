@@ -2,6 +2,8 @@ package httpapi
 
 import (
 	"context"
+	"errors"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
@@ -19,7 +21,8 @@ var searchAllKinds = catalog.Kinds
 // results (the best hit of each kind first), so one search covers everything.
 // A kind whose provider fails or is not configured is skipped; only when every
 // kind fails is the error returned. Page n is page n of every kind, and
-// total_pages is the largest of them.
+// total_pages is the largest of them. "failed" lists the kinds whose provider
+// could not be asked, so the page can say what is missing.
 func (s *Server) searchAll(ctx context.Context, kinds []string, query string, page int) (providers.SearchPage, error) {
 	type out struct {
 		res providers.SearchPage
@@ -39,9 +42,14 @@ func (s *Server) searchAll(ctx context.Context, kinds []string, query string, pa
 	lists := make([][]map[string]any, len(kinds))
 	totalPages, longest, failed := 1, 0, 0
 	var firstErr error
+	down := []string{}
 	for i, o := range outs {
 		if o.err != nil {
 			failed++
+			if !errors.Is(o.err, catalog.ErrUnsupported) { // not configured is not down
+				down = append(down, kinds[i])
+				slog.WarnContext(ctx, "search: provider failed", "kind", kinds[i], "err", o.err)
+			}
 			if firstErr == nil {
 				firstErr = o.err
 			}
@@ -67,10 +75,10 @@ func (s *Server) searchAll(ctx context.Context, kinds []string, query string, pa
 		}
 	}
 	rankByTitle(results, query)
-	return providers.SearchPage{"page": page, "total_pages": totalPages, "total_results": len(results), "results": results}, nil
+	return providers.SearchPage{"page": page, "total_pages": totalPages, "total_results": len(results), "results": results, "failed": down}, nil
 }
 
-// rankByTitle moves closer title matches up: exact, then starting with the
+// rankByTitle moves closer matches of the title or the original title up: exact, then starting with the
 // query, then containing every word of it, then the rest (matched by a
 // provider on another title). The interleaved order is kept within each group,
 // so one kind's loose hits no longer outrank another kind's real ones.
@@ -80,8 +88,7 @@ func rankByTitle(results []map[string]any, query string) {
 		return
 	}
 	words := strings.Fields(q)
-	rank := func(r map[string]any) int {
-		title, _ := r["title"].(string)
+	rankOf := func(title string) int {
 		t := foldTitle(title)
 		switch {
 		case t == q:
@@ -95,6 +102,13 @@ func rankByTitle(results []map[string]any, query string) {
 			}
 		}
 		return 2
+	}
+	rank := func(r map[string]any) int {
+		best := rankOf(providers.Str(r, "title"))
+		if native := providers.Str(r, "native_title"); native != "" {
+			best = min(best, rankOf(native))
+		}
+		return best
 	}
 	slices.SortStableFunc(results, func(a, b map[string]any) int { return rank(a) - rank(b) })
 }

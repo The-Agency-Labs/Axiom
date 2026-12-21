@@ -8,13 +8,43 @@ on:
       - dev
     tags:
       - "v*"
+  # Pull requests (dependency updates) are tested, never published.
+  pull_request:
 
 env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ghcr.io/the-agency-labs/axiom
 
 jobs:
+  test-server:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      - run: go vet ./... && go test ./...
+        working-directory: server
+
+  check-frontend:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - run: npm install -g pnpm@10 && pnpm install --frozen-lockfile && pnpm check
+        working-directory: frontend
+
+  # Only what passed the tests is published.
   build:
+    needs: [test-server, check-frontend]
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: read

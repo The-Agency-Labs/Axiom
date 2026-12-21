@@ -1,13 +1,15 @@
 package catalog
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha1"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"image"
-	_ "image/jpeg" // TVDB art is JPEG
+	_ "image/jpeg" // TVDB art and most AniList banners
+	_ "image/png"  // some AniList banners
 	"io"
 	"log/slog"
 	"net/http"
@@ -27,6 +29,7 @@ const (
 	bannerTTL       = 90 * 24 * time.Hour // art rarely changes; a new candidate set is a new key
 	bannerRetryTTL  = 24 * time.Hour      // every download failed: keep the default, try again tomorrow
 	bannerMaxBytes  = 12 << 20
+	bannerMaxPixels = 9_000_000 // a little over 4K: larger art would not fit in the container's memory
 )
 
 // Banners picks the sharpest of a show's background candidates. Stated sizes
@@ -120,7 +123,17 @@ func (b *Banners) Good(ctx context.Context, u string) bool {
 	return false
 }
 
-const bannerQualityPrefix = "quality_"
+const bannerQualityPrefix = "quality_v2_" // v2: PNG banners are read too
+
+// waiting is how many measurements are queued or running.
+func (b *Banners) waiting() int {
+	if b == nil {
+		return 0
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return len(b.pending)
+}
 
 // enqueue runs job in the background worker unless the same key is already
 // waiting. A full queue drops the job; it is asked again on a later visit.
@@ -199,7 +212,19 @@ func (b *Banners) measure(ctx context.Context, u string) (float64, int, error) {
 	if resp.StatusCode != http.StatusOK {
 		return 0, 0, fmt.Errorf("%s: HTTP %d", u, resp.StatusCode)
 	}
-	img, _, err := image.Decode(io.LimitReader(resp.Body, bannerMaxBytes))
+	data, err := io.ReadAll(io.LimitReader(resp.Body, bannerMaxBytes))
+	if err != nil {
+		return 0, 0, fmt.Errorf("%s: %w", u, err)
+	}
+	// Look at the size before decoding: the pixels are what takes the memory.
+	conf, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return 0, 0, fmt.Errorf("%s: %w", u, err)
+	}
+	if conf.Width*conf.Height > bannerMaxPixels {
+		return 0, 0, fmt.Errorf("%s: %dx%d is too large to measure", u, conf.Width, conf.Height)
+	}
+	img, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
 		return 0, 0, fmt.Errorf("%s: %w", u, err)
 	}

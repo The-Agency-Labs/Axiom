@@ -20,6 +20,9 @@ const (
 // BackfillEvery is how often the credits backfill and the release refresh run.
 const BackfillEvery = 6 * time.Hour
 
+// WarmBannersEvery is how often the banners of the library are measured ahead.
+const WarmBannersEvery = 7 * 24 * time.Hour
+
 // RegisterJobs schedules the periodic credits backfill and release refresh
 // and registers the one-off handlers (JobCredits, JobReleases, JobSeasons).
 func (c *Catalog) RegisterJobs(m *jobs.Manager) {
@@ -31,6 +34,11 @@ func (c *Catalog) RegisterJobs(m *jobs.Manager) {
 	m.Every("catalog-releases-refresh", BackfillEvery, func(ctx context.Context) error {
 		n, err := c.RefreshAllReleases(ctx)
 		slog.InfoContext(ctx, "releases refresh", "items", n)
+		return err
+	})
+	m.Every("catalog-banners-warm", WarmBannersEvery, func(ctx context.Context) error {
+		n, err := c.WarmBanners(ctx)
+		slog.InfoContext(ctx, "banners warmed", "titles", n)
 		return err
 	})
 	c.registerSeriesJobs(m)

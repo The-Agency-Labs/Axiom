@@ -15,6 +15,8 @@
 		results?: SearchResult[];
 		page?: number;
 		total_pages?: number;
+		/** Types whose provider could not be asked ("All" only). */
+		failed?: MediaType[];
 	}
 
 	const types = $derived(enabledTypes());
@@ -26,6 +28,7 @@
 	let pages = $state({ page: 1, total: 1 });
 	let loading = $state(false);
 	let error = $state(false);
+	let failed = $state<MediaType[]>([]);
 	let trackFor = $state<SearchResult | null>(null);
 	let trackOpen = $state(false);
 	let seq = 0;
@@ -37,6 +40,9 @@
 
 	const key = (r: SearchResult) => `${r.media_type}:${r.source}:${r.media_id}`;
 
+	/** How many pages with nothing new are skipped in one go. */
+	const MAX_EMPTY_PAGES = 3;
+
 	async function run(next = 1) {
 		const q = query.trim();
 		const mine = ++seq;
@@ -44,22 +50,44 @@
 			results = null;
 			loading = false;
 			error = false;
+			failed = [];
 			return;
 		}
 		loading = true;
 		error = false;
 		try {
-			const data = await get<SearchPage>(
-				'/search' + qs({ media_type: type, q, page: next, types: type === 'all' ? types.join(',') : undefined })
-			);
-			if (mine !== seq) return;
-			const list = (data.results ?? []).map((r) => ({ ...r, media_type: r.media_type ?? (type === 'all' ? 'tv' : type) }));
-			results = next > 1 ? [...(results ?? []), ...list] : list;
-			pages = { page: next, total: data.total_pages ?? 1 };
+			const before = next > 1 ? (results ?? []) : [];
+			// A title can come back on a later page (two seasons of one show): keep the first.
+			const seen = new Set(before.map(key));
+			const fresh: SearchResult[] = [];
+			let at = next;
+			let total: number;
+			for (;;) {
+				const data = await get<SearchPage>(
+					'/search' + qs({ media_type: type, q, page: at, types: type === 'all' ? types.join(',') : undefined })
+				);
+				if (mine !== seq) return;
+				total = data.total_pages ?? 1;
+				if (at === next) failed = data.failed ?? [];
+				for (const raw of data.results ?? []) {
+					const r = { ...raw, media_type: raw.media_type ?? (type === 'all' ? 'tv' : type) };
+					if (seen.has(key(r))) continue;
+					seen.add(key(r));
+					fresh.push(r);
+				}
+				// A page can be empty once other types' titles are left out: look a little further.
+				if (fresh.length || at >= total || at >= next + MAX_EMPTY_PAGES) break;
+				at++;
+			}
+			results = [...before, ...fresh];
+			pages = { page: at, total };
 		} catch {
 			if (mine !== seq) return;
 			error = true;
-			if (next === 1) results = [];
+			if (next === 1) {
+				results = [];
+				failed = [];
+			}
 		} finally {
 			if (mine === seq) loading = false;
 		}
@@ -104,6 +132,9 @@
 			more: list.length > SECTION_SIZE || pages.total > 1
 		}));
 	});
+
+	/** "Anime and Books": the types missing from an "All" search. */
+	const missing = $derived(new Intl.ListFormat('en', { type: 'conjunction' }).format(failed.map((t) => MEDIA[t]?.plural ?? t)));
 
 	const what = $derived(type === 'all' ? 'everything' : MEDIA[type].plural.toLowerCase());
 	// No type label: the filter or the section heading already says it.
@@ -155,6 +186,12 @@
 </ChipRow>
 
 <div class="mt-2">
+	{#if net.online && type === 'all' && failed.length && results !== null}
+		<p class="mb-3 flex items-center justify-between gap-3 rounded-[var(--radius-card)] border border-line bg-surface px-4 py-1.5 text-[0.8125rem] text-muted" role="status">
+			{missing} couldn't be searched right now.
+			<Button size="sm" class="shrink-0" loading={loading} onclick={() => run()}>Retry</Button>
+		</p>
+	{/if}
 	{#if !net.online}
 		<EmptyState icon={SearchX} title="You are offline" description="Search needs a connection. Your library still works." />
 	{:else if results === null && !loading}
@@ -211,8 +248,9 @@
 	<li class="flex items-center pr-2">
 		<ListRow
 			href={r.library ? titleHref(r, r.library.media_type, r.library.entry_id) : titleHref(r, r.media_type)}
-			title={r.title} subtitle={subtitle(r)} class="min-w-0 flex-1">
+			title={r.title} wrap chevron={false} subtitle={subtitle(r)} class="min-w-0 flex-1">
 			{#snippet below()}
+				{#if r.native_title}<span class="block truncate text-xs text-faint {r.library ? 'mb-1.5' : ''}">{r.native_title}</span>{/if}
 				{#if r.library}
 					{#if NO_STATUS.has(r.library.media_type)}
 						<span class="inline-flex rounded-full border border-line bg-surface px-2.5 py-1 text-xs font-medium text-muted">In library</span>

@@ -103,6 +103,10 @@ func (s *Server) libraryRegisterEntries(mux *http.ServeMux) {
 			res, err = s.searchAll(r.Context(), searchKinds(r), q.Get("q"), page)
 		} else {
 			res, err = s.Catalog.Reg.Search(r.Context(), kind, q.Get("source"), q.Get("q"), page, true)
+			if err == nil && (kind == catalog.KindAnime || kind == catalog.KindAnimeMovie) {
+				// AniList puts loose matches first ("Onigiri" for "demon slayer").
+				rankByTitle(providers.List(res, "results"), q.Get("q"))
+			}
 		}
 		if err != nil {
 			if errors.Is(err, catalog.ErrUnsupported) {

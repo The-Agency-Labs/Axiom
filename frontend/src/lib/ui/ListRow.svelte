@@ -8,6 +8,7 @@
 	 */
 	let {
 		title,
+		wrap = false,
 		subtitle,
 		href,
 		onclick,
@@ -18,6 +19,8 @@
 		class: className = ''
 	}: {
 		title: string;
+		/** Let a long title take up to three lines instead of cutting it at one. */
+		wrap?: boolean;
 		subtitle?: string;
 		href?: string;
 		onclick?: (e: MouseEvent) => void;
@@ -39,7 +42,7 @@
 {#snippet content()}
 	{#if leading}{@render leading()}{/if}
 	<span class="min-w-0 flex-1">
-		<span class="block truncate text-[0.9375rem] font-medium">{title}</span>
+		<span class="{wrap ? 'line-clamp-3 leading-snug' : 'block truncate'} text-[0.9375rem] font-medium">{title}</span>
 		{#if subtitle}<span class="line-clamp-2 text-[0.8125rem] text-muted">{subtitle}</span>{/if}
 		{#if below}<span class="mt-1 block empty:hidden">{@render below()}</span>{/if}
 	</span>

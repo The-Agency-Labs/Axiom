@@ -65,6 +65,13 @@ query (
         }
         media(search: $search, type: $type, isAdult: $isAdult, format_in: $formatIn, format_not_in: $formatNotIn, sort: SEARCH_MATCH) {
             ...MediaCard
+            title {
+                english
+                romaji
+            }
+            startDate {
+                year
+            }
         }
     }
 }
@@ -208,6 +215,21 @@ type card struct {
 	} `json:"coverImage"`
 }
 
+// searchHit is a card with what tells search results apart: the English and
+// romanized titles and the year.
+type searchHit struct {
+	ID    int `json:"id"`
+	Title struct {
+		UserPreferred string `json:"userPreferred"`
+		English       string `json:"english"`
+		Romaji        string `json:"romaji"`
+	} `json:"title"`
+	CoverImage struct {
+		Large *string `json:"large"`
+	} `json:"coverImage"`
+	StartDate fuzzyDate `json:"startDate"`
+}
+
 type fuzzyDate struct {
 	Year  *int `json:"year"`
 	Month *int `json:"month"`
@@ -273,7 +295,7 @@ func (c *Client) SearchFormats(ctx context.Context, mediaType, query string, pag
 	if page < 1 {
 		page = 1
 	}
-	key := fmt.Sprintf("search_%s_%s_%s_%d_%s", Source, mediaType, query, page, pyBool(showAdult))
+	key := fmt.Sprintf("search_v2_%s_%s_%s_%d_%s", Source, mediaType, query, page, pyBool(showAdult))
 	if len(f.In) > 0 || len(f.NotIn) > 0 {
 		key += "_in" + strings.Join(f.In, ",") + "_not" + strings.Join(f.NotIn, ",")
 	}
@@ -305,7 +327,7 @@ func (c *Client) SearchFormats(ctx context.Context, mediaType, query string, pag
 				PageInfo struct {
 					HasNextPage bool `json:"hasNextPage"`
 				} `json:"pageInfo"`
-				Media []card `json:"media"`
+				Media []searchHit `json:"media"`
 			} `json:"Page"`
 		}
 		if err := json.Unmarshal(data, &resp); err != nil {
@@ -313,7 +335,7 @@ func (c *Client) SearchFormats(ctx context.Context, mediaType, query string, pag
 		}
 		results := make([]providers.Metadata, 0, len(resp.Page.Media))
 		for _, m := range resp.Page.Media {
-			results = append(results, mediaCard(m, mediaType))
+			results = append(results, searchCard(m, mediaType))
 		}
 		// AniList caps the total results, so only count up to the next page.
 		total := (page-1)*PerPage + len(results)
@@ -440,6 +462,25 @@ func mediaCard(m card, mediaType string) providers.Metadata {
 		"title":      m.Title.UserPreferred,
 		"image":      imageURL(m),
 	}
+}
+
+// searchCard is a search result: the English title when there is one, with the
+// romanized title as the original, and the year it started.
+func searchCard(m searchHit, mediaType string) providers.Metadata {
+	var c card
+	c.ID, c.CoverImage.Large = m.ID, m.CoverImage.Large
+	c.Title.UserPreferred = m.Title.UserPreferred
+	if m.Title.English != "" {
+		c.Title.UserPreferred = m.Title.English
+	}
+	md := mediaCard(c, mediaType)
+	if m.Title.Romaji != "" && !strings.EqualFold(m.Title.Romaji, c.Title.UserPreferred) {
+		md["native_title"] = m.Title.Romaji
+	}
+	if m.StartDate.Year != nil {
+		md["release_year"] = *m.StartDate.Year
+	}
+	return md
 }
 
 func imageURL(m card) string {

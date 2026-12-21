@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/the-agency-labs/axiom/server/internal/catalog"
+	"github.com/the-agency-labs/axiom/server/internal/catalog/catalogtest"
 )
 
 // art draws 192x108 of random shapes; enlarged draws the same at a fifth of
@@ -175,5 +176,36 @@ func TestBannersGoodNeedsWidthAndDetail(t *testing.T) {
 		if got := b.Good(ctx, srv.URL+name); got != w {
 			t.Errorf("%s: good = %v, want %v", name, got, w)
 		}
+	}
+}
+
+func TestWarmBannersMeasuresTheTrackedManga(t *testing.T) {
+	var b bytes.Buffer
+	if err := jpeg.Encode(&b, artSized(7, false, 1600, 340), nil); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.Write(b.Bytes()) }))
+	defer srv.Close()
+	env := catalogtest.NewEnv(t, t0)
+	env.Catalog.Reg = catalog.NewRegistry(catalog.Providers{
+		AniList: &fakeAniList{graphql: `{"Media":{"bannerImage":"` + srv.URL + `/b.jpg"}}`}, MAL: malFake{named{"mal"}},
+	}, nil)
+	env.Catalog.Reg.Banners = catalog.NewBanners(&memCache{m: map[string][]byte{}})
+	uid := env.User(t, "owner")
+	item, err := env.Catalog.EnsureItem(ctx, "manga", "mal", "13")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.Conn.Exec(`INSERT INTO entries (user_id, item_id, run, status, created_at, updated_at) VALUES (?, ?, 1, 'In progress', 'x', 'x')`, uid, item.ID); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := env.Catalog.WarmBanners(ctx); err != nil || n != 1 {
+		t.Fatalf("warmed %d, %v", n, err)
+	}
+	for deadline := time.Now().Add(10 * time.Second); !env.Catalog.Reg.Banners.Good(ctx, srv.URL+"/b.jpg"); {
+		if time.Now().After(deadline) {
+			t.Fatal("the banner was never measured")
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }

@@ -1,8 +1,13 @@
 package catalog
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"image"
+	"image/png"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -93,4 +98,36 @@ func (fixedGraphQL) EpisodeMedia(context.Context, string, string) anilist.Episod
 }
 func (fixedGraphQL) Credits(context.Context, string, string) ([]anilist.VoiceCredit, error) {
 	return nil, nil
+}
+
+func TestMeasureReadsPNGAndRefusesHugeArt(t *testing.T) {
+	files := map[string][]byte{}
+	for name, r := range map[string]image.Rectangle{"/ok.png": image.Rect(0, 0, 1900, 400), "/huge.png": image.Rect(0, 0, 5000, 2000)} {
+		var b bytes.Buffer
+		if err := png.Encode(&b, image.NewGray(r)); err != nil {
+			t.Fatal(err)
+		}
+		files[name] = b.Bytes()
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write(files[r.URL.Path]) }))
+	defer srv.Close()
+	b := NewBanners(mapCache{})
+	if _, w, err := b.measure(context.Background(), srv.URL+"/ok.png"); err != nil || w != 1900 {
+		t.Errorf("PNG banner: width %d, %v", w, err)
+	}
+	if _, _, err := b.measure(context.Background(), srv.URL+"/huge.png"); err == nil {
+		t.Error("huge art was decoded")
+	}
+}
+
+func TestAsSeriesNamesALaterSeasonAfterTheShow(t *testing.T) {
+	show := Metadata{"title": "Attack on Titan", "release_year": 2013}
+	got := asSeries(Metadata{"title": "Attack on Titan Season 2", "native_title": "Shingeki no Kyojin Season 2", "release_year": 2017}, show)
+	if got["title"] != "Attack on Titan" || got["release_year"] != 2013 || got["native_title"] != nil {
+		t.Errorf("season 2 hit = %v", got)
+	}
+	got = asSeries(Metadata{"title": "Attack on Titan", "native_title": "Shingeki no Kyojin"}, show)
+	if got["native_title"] != "Shingeki no Kyojin" {
+		t.Errorf("first season hit = %v", got)
+	}
 }

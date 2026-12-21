@@ -245,7 +245,14 @@ func (r *Registry) searchShows(ctx context.Context, kind, query string, page int
 	seen := map[string]bool{}
 	if kind == KindAnime && r.P.AniList != nil {
 		if placed, perr := r.searchAnime(ctx, kind, query, page, showAdult); perr == nil {
+			series := map[string]providers.Metadata{}
+			for _, hit := range providers.List(res, "results") {
+				series[idString(hit["media_id"])] = hit
+			}
 			for _, hit := range providers.List(placed, "results") {
+				if s := series[idString(hit["media_id"])]; s != nil && providers.Str(hit, "source") == SourceTVDB {
+					hit = asSeries(hit, s)
+				}
 				out = append(out, hit)
 				seen[providers.Str(hit, "source")+":"+idString(hit["media_id"])] = true
 			}
@@ -294,6 +301,24 @@ func (r *Registry) sharpestBackdrop(ctx context.Context, meta Metadata) Metadata
 	}
 	if best := r.Banners.Pick(ctx, cands); best != "" {
 		out["backdrop"] = best
+	}
+	return out
+}
+
+// asSeries names an AniList hit placed on a TVDB series after the series: the
+// hit may be a later season ("Season 2", 2017), but it adds the whole show.
+func asSeries(hit, series providers.Metadata) providers.Metadata {
+	title := providers.Str(series, "title")
+	if title == "" {
+		return hit
+	}
+	out := copyMap(hit)
+	if !strings.EqualFold(title, providers.Str(hit, "title")) {
+		delete(out, "native_title") // the romanized name of that season, not of the show
+	}
+	out["title"] = title
+	if y := series["release_year"]; y != nil {
+		out["release_year"] = y
 	}
 	return out
 }

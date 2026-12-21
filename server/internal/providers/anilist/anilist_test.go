@@ -214,6 +214,13 @@ func TestSearch(t *testing.T) {
 		results[0].(map[string]any)["media_type"] != "anime" {
 		t.Fatalf("results %v", results)
 	}
+	first, second := results[0].(map[string]any), results[1].(map[string]any)
+	if first["title"] != "Frieren: Beyond Journey's End" || first["native_title"] != "Sousou no Frieren" || first["release_year"] != 2023.0 {
+		t.Fatalf("English title, romaji and year: %v", first)
+	}
+	if _, has := second["native_title"]; has || second["title"] != "Sousou no Frieren 2nd Season" {
+		t.Fatalf("no English title: %v", second)
+	}
 	// cached: the second identical search does not hit the API
 	if _, err := c.Search(context.Background(), "anime", "frieren", 2, true); err != nil || calls.Load() != 1 {
 		t.Fatalf("calls=%d err=%v", calls.Load(), err)
