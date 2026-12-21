@@ -107,7 +107,7 @@ func TestAnimeMetadata(t *testing.T) {
 	}
 	for k, v := range map[string]any{
 		"media_id": "154587", "source": "anilist", "source_url": "https://anilist.co/anime/154587",
-		"media_type": "anime", "title": "Sousou no Frieren", "max_progress": 28.0,
+		"media_type": "anime", "title": "Frieren: Beyond Journey's End", "native_title": "Sousou no Frieren", "max_progress": 28.0,
 		"image":    "https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx154587.jpg",
 		"synopsis": "The demon king has been defeated.\n\nThe hero party disbands. & so on.",
 		"genres":   []any{"Adventure", "Drama"}, "score": 9.1, "score_count": 350.0,

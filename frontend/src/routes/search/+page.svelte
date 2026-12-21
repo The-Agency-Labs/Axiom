@@ -137,8 +137,8 @@
 	const missing = $derived(new Intl.ListFormat('en', { type: 'conjunction' }).format(failed.map((t) => MEDIA[t]?.plural ?? t)));
 
 	const what = $derived(type === 'all' ? 'everything' : MEDIA[type].plural.toLowerCase());
-	// No type label: the filter or the section heading already says it.
-	const subtitle = (r: SearchResult) => [r.release_year, SOURCE_NAMES[r.source] ?? r.source].filter(Boolean).join(' · ');
+	// The romanized title is the subtitle; this goes under it. No type label: the filter or the section heading already says it.
+	const origin = (r: SearchResult) => [r.release_year, SOURCE_NAMES[r.source] ?? r.source].filter(Boolean).join(' · ');
 </script>
 
 <svelte:head><title>Search · Axiom</title></svelte:head>
@@ -248,9 +248,9 @@
 	<li class="flex items-center pr-2">
 		<ListRow
 			href={r.library ? titleHref(r, r.library.media_type, r.library.entry_id) : titleHref(r, r.media_type)}
-			title={r.title} wrap chevron={false} subtitle={subtitle(r)} class="min-w-0 flex-1">
+			title={r.title} wrap chevron={false} subtitle={r.native_title || origin(r)} class="min-w-0 flex-1">
 			{#snippet below()}
-				{#if r.native_title}<span class="block truncate text-xs text-faint {r.library ? 'mb-1.5' : ''}">{r.native_title}</span>{/if}
+				{#if r.native_title}<span class="block text-xs text-faint {r.library ? 'mb-1.5' : ''}">{origin(r)}</span>{/if}
 				{#if r.library}
 					{#if NO_STATUS.has(r.library.media_type)}
 						<span class="inline-flex rounded-full border border-line bg-surface px-2.5 py-1 text-xs font-medium text-muted">In library</span>

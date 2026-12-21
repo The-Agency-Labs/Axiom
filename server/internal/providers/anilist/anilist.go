@@ -42,6 +42,8 @@ fragment MediaCard on Media {
     type
     title {
         userPreferred
+        english
+        romaji
     }
     coverImage {
         large
@@ -65,10 +67,6 @@ query (
         }
         media(search: $search, type: $type, isAdult: $isAdult, format_in: $formatIn, format_not_in: $formatNotIn, sort: SEARCH_MATCH) {
             ...MediaCard
-            title {
-                english
-                romaji
-            }
             startDate {
                 year
             }
@@ -85,6 +83,8 @@ query ($id: Int, $type: MediaType) {
         siteUrl
         title {
             userPreferred
+            english
+            romaji
         }
         coverImage {
             extraLarge
@@ -204,29 +204,37 @@ func handleError(err error) error {
 }
 
 type card struct {
-	ID    int    `json:"id"`
-	Type  string `json:"type"`
-	Title struct {
-		UserPreferred string `json:"userPreferred"`
-	} `json:"title"`
+	ID         int    `json:"id"`
+	Type       string `json:"type"`
+	Title      titles `json:"title"`
 	CoverImage struct {
 		ExtraLarge *string `json:"extraLarge"`
 		Large      *string `json:"large"`
 	} `json:"coverImage"`
 }
 
-// searchHit is a card with what tells search results apart: the English and
-// romanized titles and the year.
+type titles struct {
+	UserPreferred string `json:"userPreferred"`
+	English       string `json:"english"`
+	Romaji        string `json:"romaji"`
+}
+
+// names returns the title to show, English when there is one, and the
+// romanized title when it says something else.
+func (t titles) names() (title, romaji string) {
+	title = strings.TrimSpace(t.English)
+	if title == "" {
+		title = t.UserPreferred
+	}
+	if romaji = strings.TrimSpace(t.Romaji); strings.EqualFold(romaji, title) {
+		romaji = ""
+	}
+	return title, romaji
+}
+
+// searchHit is a card with the year, which tells search results apart.
 type searchHit struct {
-	ID    int `json:"id"`
-	Title struct {
-		UserPreferred string `json:"userPreferred"`
-		English       string `json:"english"`
-		Romaji        string `json:"romaji"`
-	} `json:"title"`
-	CoverImage struct {
-		Large *string `json:"large"`
-	} `json:"coverImage"`
+	card
 	StartDate fuzzyDate `json:"startDate"`
 }
 
@@ -368,7 +376,7 @@ func (c *Client) Metadata(ctx context.Context, mediaType, mediaID string) (provi
 
 func (c *Client) metadata(ctx context.Context, mediaType, mediaID string) (providers.Metadata, error) {
 	var out providers.Metadata
-	err := c.base.Cached(ctx, Source+"_"+mediaType+"_"+mediaID, cacheTTL, &out, func() (any, error) {
+	err := c.base.Cached(ctx, Source+"_v2_"+mediaType+"_"+mediaID, cacheTTL, &out, func() (any, error) {
 		m, err := c.getMedia(ctx, mediaID, mediaType)
 		if err != nil {
 			return nil, err
@@ -439,12 +447,13 @@ func (c *Client) baseMetadata(m media, mediaID, mediaType string) providers.Meta
 	if len(m.Genres) > 0 {
 		genres = m.Genres
 	}
-	return providers.Metadata{
+	title, romaji := m.Title.names()
+	md := providers.Metadata{
 		"media_id":       mediaID,
 		"source":         Source,
 		"source_url":     m.SiteURL,
 		"media_type":     mediaType,
-		"title":          m.Title.UserPreferred,
+		"title":          title,
 		"image":          imageURL(m.card),
 		"synopsis":       synopsis(m),
 		"genres":         genres,
@@ -452,30 +461,28 @@ func (c *Client) baseMetadata(m media, mediaID, mediaType string) providers.Meta
 		"score_count":    scoreCount(m),
 		"external_links": externalLinks(m, mediaType),
 	}
+	if romaji != "" {
+		md["native_title"] = romaji
+	}
+	return md
 }
 
 func mediaCard(m card, mediaType string) providers.Metadata {
+	title, _ := m.Title.names()
 	return providers.Metadata{
 		"media_id":   m.ID,
 		"source":     Source,
 		"media_type": mediaType,
-		"title":      m.Title.UserPreferred,
+		"title":      title,
 		"image":      imageURL(m),
 	}
 }
 
-// searchCard is a search result: the English title when there is one, with the
-// romanized title as the original, and the year it started.
+// searchCard is a search result: a card with the romanized title and the year.
 func searchCard(m searchHit, mediaType string) providers.Metadata {
-	var c card
-	c.ID, c.CoverImage.Large = m.ID, m.CoverImage.Large
-	c.Title.UserPreferred = m.Title.UserPreferred
-	if m.Title.English != "" {
-		c.Title.UserPreferred = m.Title.English
-	}
-	md := mediaCard(c, mediaType)
-	if m.Title.Romaji != "" && !strings.EqualFold(m.Title.Romaji, c.Title.UserPreferred) {
-		md["native_title"] = m.Title.Romaji
+	md := mediaCard(m.card, mediaType)
+	if _, romaji := m.Title.names(); romaji != "" {
+		md["native_title"] = romaji
 	}
 	if m.StartDate.Year != nil {
 		md["release_year"] = *m.StartDate.Year
