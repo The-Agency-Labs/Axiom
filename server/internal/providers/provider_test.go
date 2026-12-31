@@ -49,11 +49,41 @@ func TestLimiterSpacesRequests(t *testing.T) {
 	l := newLimiter(10, time.Second) // one per 100 ms
 	start := time.Now()
 	for i := 0; i < 3; i++ {
-		if err := l.wait(context.Background()); err != nil {
+		if err := l.wait(context.Background(), 1); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if elapsed := time.Since(start); elapsed < 190*time.Millisecond {
 		t.Fatalf("3 calls took %v, want >= 200ms", elapsed)
+	}
+}
+
+func TestLimiterBurst(t *testing.T) {
+	ctx := context.Background()
+	l := newBurstLimiter(12, 1200*time.Millisecond, 4)
+	start := time.Now()
+	for range 4 {
+		_ = l.wait(ctx, 1)
+	}
+	if d := time.Since(start); d > 50*time.Millisecond {
+		t.Fatalf("a burst waited %v", d)
+	}
+	// Giving up hands the place back, so the next caller waits one turn, not many.
+	gone, cancel := context.WithTimeout(ctx, 10*time.Millisecond)
+	defer cancel()
+	if err := l.wait(gone, 4); err == nil {
+		t.Fatal("wait ignored its context")
+	}
+	_ = l.wait(ctx, 1)
+	if d := time.Since(start); d < 100*time.Millisecond || d > 350*time.Millisecond {
+		t.Fatalf("the fifth request went out after %v", d)
+	}
+	// A request that counts as several uses up the burst.
+	l = newBurstLimiter(12, 1200*time.Millisecond, 4)
+	start = time.Now()
+	_ = l.wait(ctx, 4)
+	_ = l.wait(ctx, 1)
+	if d := time.Since(start); d < 100*time.Millisecond {
+		t.Fatalf("cost was ignored: %v", d)
 	}
 }

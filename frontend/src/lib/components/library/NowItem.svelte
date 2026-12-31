@@ -87,7 +87,9 @@
 								label: `${entry.title} E${next.number} unmarked`,
 								override: !!tracker,
 								optimistic: () => {
+									const after = { progress: entry.progress, next: entry.next };
 									Object.assign(entry, before);
+									return () => Object.assign(entry, after);
 								},
 								onSuccess: () => onchange?.()
 							})
@@ -143,7 +145,9 @@
 									label: `${entry.title} -1`,
 									override: !!tracker,
 									optimistic: () => {
-										entry.progress = Math.max(0, entry.progress - 1);
+										const after = entry.progress;
+										entry.progress = Math.max(0, after - 1);
+										return () => (entry.progress = after);
 									},
 									onSuccess: () => onchange?.()
 								})

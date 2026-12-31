@@ -131,3 +131,7 @@ func TestAsSeriesNamesALaterSeasonAfterTheShow(t *testing.T) {
 		t.Errorf("first season hit = %v", got)
 	}
 }
+
+func (f fixedGraphQL) GraphQLPages(ctx context.Context, q string, v map[string]any, _ int) (json.RawMessage, error) {
+	return f.GraphQL(ctx, q, v)
+}

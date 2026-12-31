@@ -85,11 +85,15 @@ func (s *Service) RecordWebhook(ctx context.Context, userID int64, label string,
 	})
 }
 
+// retryFor is how long a play that fails is tried again; after that the marker
+// moves past it, so one broken play can't hold the history back for good.
+const retryFor = 7 * 24 * time.Hour
+
 // ImportResult is what one history import did.
 type ImportResult struct {
 	Counts   map[string]int // processed items by Jellyfin type
 	Failures []string       // per-item problems (errors and unmatched items)
-	Latest   time.Time      // newest LastPlayedDate handled
+	Latest   time.Time      // newest LastPlayedDate handled, kept before a recent play that failed
 }
 
 // ImportHistory replays the user's played movies and episodes through the
@@ -139,6 +143,7 @@ func (s *Service) ImportHistory(ctx context.Context, u db.User, c *Client, jelly
 		}
 		return deref(a.item.IndexNumber) < deref(b.item.IndexNumber)
 	})
+	var failed time.Time // the oldest recent play that failed: the next run tries it again
 	for _, p := range plays {
 		ev := Event{
 			Kind: EventStop, Type: p.item.Type, Name: p.item.Name, Year: p.item.ProductionYear,
@@ -151,6 +156,9 @@ func (s *Service) ImportHistory(ctx context.Context, u db.User, c *Client, jelly
 		case err != nil:
 			slog.WarnContext(ctx, "jellyfin import failed for item", "item", ev.Label(), "err", err)
 			res.Failures = append(res.Failures, fmt.Sprintf("%s: %v", ev.Label(), err))
+			if failed.IsZero() && s.Now().Sub(p.at) <= retryFor {
+				failed = p.at
+			}
 			continue
 		case r.Outcome == Unmatched:
 			res.Failures = append(res.Failures, ev.Label()+": no matching title")
@@ -159,6 +167,9 @@ func (s *Service) ImportHistory(ctx context.Context, u db.User, c *Client, jelly
 		if p.at.After(res.Latest) {
 			res.Latest = p.at
 		}
+	}
+	if !failed.IsZero() && !res.Latest.Before(failed) {
+		res.Latest = failed.Add(-time.Nanosecond)
 	}
 	return res, nil
 }

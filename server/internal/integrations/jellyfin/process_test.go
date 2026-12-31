@@ -534,3 +534,18 @@ func TestStatusJSONShape(t *testing.T) {
 		t.Errorf("webhook status = %v", m)
 	}
 }
+
+func TestFinishingAFilmLaterIsNotARewatch(t *testing.T) {
+	f := newFixture(t)
+	f.env.TMDB.AddMovie("603", "The Matrix", "1999-03-31")
+	stop := Event{Kind: "Stop", Type: "Movie", Name: "The Matrix", Tmdb: "603", Played: true}
+	f.process(stop, Options{WatchedAt: t0})
+	f.process(stop, Options{WatchedAt: t0.Add(11 * time.Hour)}) // the last part, the next morning
+	if e := f.entry("tmdb", "603"); e.Run != 1 || len(f.watches(e)) != 1 {
+		t.Fatalf("run %d with %d plays", e.Run, len(f.watches(e)))
+	}
+	f.process(stop, Options{WatchedAt: t0.Add(24 * time.Hour)})
+	if e := f.entry("tmdb", "603"); e.Run != 2 {
+		t.Fatalf("a rewatch the next day is run %d", e.Run)
+	}
+}

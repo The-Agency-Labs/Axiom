@@ -145,3 +145,25 @@ func TestGetOrFetchErrorNotCached(t *testing.T) {
 		t.Fatalf("retry: %v %+v", err, dst)
 	}
 }
+
+func TestGetOrFetchSurvivesTheLeaderLeaving(t *testing.T) {
+	c, _ := newCache(t, 4)
+	lead, leave := context.WithCancel(context.Background())
+	started := make(chan struct{})
+	go func() {
+		var got payload
+		_ = c.GetOrFetch(lead, "k", time.Hour, &got, func() (any, error) {
+			close(started)
+			<-lead.Done()
+			time.Sleep(50 * time.Millisecond)
+			return nil, lead.Err()
+		})
+	}()
+	<-started
+	time.AfterFunc(20*time.Millisecond, leave)
+	var got payload
+	err := c.GetOrFetch(context.Background(), "k", time.Hour, &got, func() (any, error) { return payload{"b", 2}, nil })
+	if err != nil || got != (payload{"b", 2}) {
+		t.Fatalf("%v %+v", err, got)
+	}
+}

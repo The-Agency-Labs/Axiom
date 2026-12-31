@@ -512,3 +512,43 @@ func TestOnePageOpenIsNotASession(t *testing.T) {
 		t.Fatalf("page events: %+v %v", rows, err)
 	}
 }
+
+// Two files linked to different books, then merged: new reading in the merged
+// file counts for the book it was merged into.
+func TestMergedFileKeepsCountingForTheTargetsBook(t *testing.T) {
+	env := readingtest.NewEnv(t, t0)
+	keep, target := linkedBook(t, env, 500)
+	if _, err := env.Reading.LinkDocument(ctx, target, keep); err != nil {
+		t.Fatal(err)
+	}
+	env.HC.Add(readingtest.Book{ID: "other", Title: "Other", Author: "A", Pages: 300})
+	old, err := env.Catalog.EnsureItem(ctx, "book", "hardcover", "other")
+	if err != nil {
+		t.Fatal(err)
+	}
+	upload := func(at time.Time) reading.Document {
+		res, err := env.Reading.IngestKOReader(ctx, env.User, reading.KOBook{MD5: "file2", Title: "Other",
+			PageStats: []reading.PageStat{stat(1, at, 60), stat(2, at.Add(time.Minute), 60), stat(3, at.Add(2*time.Minute), 60)}}, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.Document
+	}
+	doc := upload(t0.Add(-48 * time.Hour))
+	if doc, err = env.Reading.LinkDocument(ctx, doc, old); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.Reading.Merge(ctx, doc, target.ID); err != nil {
+		t.Fatal(err)
+	}
+	upload(t0.Add(-time.Hour))
+	sessions, err := env.Reading.ListSessions(ctx, env.User, t0.AddDate(0, 0, -5), t0, 10)
+	if err != nil || len(sessions) == 0 {
+		t.Fatalf("%d sessions, %v", len(sessions), err)
+	}
+	for _, s := range sessions {
+		if s.Session.ItemID.Int64 != keep.ID {
+			t.Errorf("session on %s counts for item %d, want %d", s.Session.StartedAt, s.Session.ItemID.Int64, keep.ID)
+		}
+	}
+}

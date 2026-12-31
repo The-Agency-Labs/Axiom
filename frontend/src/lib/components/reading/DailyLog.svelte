@@ -62,7 +62,7 @@
 
 	// Infinite scroll: load the next range when the sentinel nears the viewport.
 	$effect(() => {
-		if (!sentinel || exhausted) return;
+		if (!sentinel || exhausted || loading) return; // starts anew after each load, for short ranges
 		const io = new IntersectionObserver((entries) => entries[0].isIntersecting && more(), { rootMargin: '400px' });
 		io.observe(sentinel);
 		return () => io.disconnect();
@@ -78,7 +78,7 @@
 		<Skeleton class="h-20 w-full" />
 		<Skeleton class="h-20 w-full" />
 	</div>
-{:else if days.length === 0}
+{:else if days.length === 0 && exhausted}
 	<EmptyState icon={BookOpen} title="No reading logged yet" description="Sessions from KOReader and your Kindle show up here, one row per book per day." />
 {:else}
 	<div class="space-y-6">
@@ -96,7 +96,7 @@
 					{/if}
 				</header>
 				<ul class="divide-y divide-line overflow-hidden rounded-[var(--radius-card)] border border-line bg-surface">
-					{#each day.books as b, i (b.item_id ?? b.document_id ?? i)}
+					{#each day.books as b, i (b.item_id ? `i${b.item_id}` : b.document_id ? `d${b.document_id}` : `t${i}`)}
 						<li class="flex items-center gap-3 px-3 py-2.5">
 							<Cover src={b.image} title={b.title} type="book" class="aspect-[2/3] w-10 shrink-0 !rounded-md" />
 							<div class="min-w-0 flex-1">

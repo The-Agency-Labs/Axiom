@@ -86,11 +86,15 @@
 	let searchError = $state('');
 	async function runSearch() {
 		if (!searchDoc) return;
+		const [doc, from] = [searchDoc.id, source];
+		const current = () => searchDoc?.id === doc && source === from;
 		results = null;
 		searchError = '';
 		try {
-			results = await get<BookSuggestion[]>(`/reading/documents/${searchDoc.id}/suggestions` + qs({ source }));
+			const found = await get<BookSuggestion[]>(`/reading/documents/${doc}/suggestions` + qs({ source: from }));
+			if (current()) results = found;
 		} catch {
+			if (!current()) return;
 			results = [];
 			searchError = `${SOURCE_NAMES[source] ?? source} is not available right now.`;
 		}

@@ -4,7 +4,8 @@
 
 <script lang="ts">
 	import { Check, Star } from '@lucide/svelte';
-	import { MEDIA, STATUS_COLOR, STATUSES } from '#lib/media.ts';
+	import { untrack } from 'svelte';
+	import { localDay, MEDIA, STATUS_COLOR, STATUSES } from '#lib/media.ts';
 	import type { MediaType, Status } from '#lib/types.ts';
 	import { Button, Sheet, Stepper } from '#lib/ui/index.ts';
 
@@ -33,11 +34,12 @@
 		title: string;
 		onstatus: (s: Status) => void;
 		onscore: (v: number | null) => void;
-		onsave: (v: { start_date: string; end_date: string; notes: string }) => void;
+		/** Only the dates that were changed, as YYYY-MM-DD (empty: cleared). */
+		onsave: (v: { start_date?: string; end_date?: string; notes: string }) => void;
 		ondelete: () => void;
 	} = $props();
 
-	const day = (iso: string | null) => (iso ? iso.slice(0, 10) : '');
+	const day = (iso: string | null) => (iso ? localDay(iso) : '');
 
 	const set = (name: Exclude<SheetName, null>) => (v: boolean) => {
 		if (!v && which === name) which = null;
@@ -47,14 +49,20 @@
 	let draftStart = $state('');
 	let draftEnd = $state('');
 	let draftNotes = $state('');
+	let openedStart = '';
+	let openedEnd = '';
 	// Fresh drafts every time a sheet opens.
 	$effect(() => {
-		if (which === 'score') draftScore = score ?? 0;
-		if (which === 'dates') {
-			draftStart = day(start);
-			draftEnd = day(end);
-			draftNotes = notes;
-		}
+		const sheet = which;
+		// Untracked: a background refresh of the entry must not wipe what is being typed.
+		untrack(() => {
+			if (sheet === 'score') draftScore = score ?? 0;
+			if (sheet === 'dates') {
+				draftStart = openedStart = day(start);
+				draftEnd = openedEnd = day(end);
+				draftNotes = notes;
+			}
+		});
 	});
 
 </script>
@@ -155,7 +163,11 @@
 			variant="primary"
 			onclick={() => {
 				which = null;
-				onsave({ start_date: draftStart, end_date: draftEnd, notes: draftNotes });
+				onsave({
+					...(draftStart !== openedStart ? { start_date: draftStart } : {}),
+					...(draftEnd !== openedEnd ? { end_date: draftEnd } : {}),
+					notes: draftNotes
+				});
 			}}>Save</Button
 		>
 	{/snippet}

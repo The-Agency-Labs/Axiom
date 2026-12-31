@@ -162,7 +162,7 @@ func overviewParseCursor(s string) (*library.ActivityCursor, error) {
 
 func (s *Server) overviewActivity(r *http.Request) (any, error) {
 	u := overviewUser(r.Context())
-	loc := overviewLoc(&u)
+	loc := s.overviewLoc(&u)
 	q := r.URL.Query()
 	limit, err := overviewIntParam(q, "limit", 50)
 	if err != nil {

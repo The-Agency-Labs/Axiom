@@ -13,10 +13,16 @@ import (
 	"github.com/the-agency-labs/axiom/server/internal/library"
 )
 
-// overviewLoc is the user's time zone (UTC when unset or unknown).
-func overviewLoc(u *db.User) *time.Location {
-	if loc, err := time.LoadLocation(u.Timezone); err == nil && u.Timezone != "" {
-		return loc
+// overviewLoc is the user's time zone. UTC is the column's default, so it
+// stands for "not set" and the server's zone is used (like reading.Home).
+func (s *Server) overviewLoc(u *db.User) *time.Location {
+	if u.Timezone != "" && u.Timezone != "UTC" {
+		if loc, err := time.LoadLocation(u.Timezone); err == nil {
+			return loc
+		}
+	}
+	if s.Library != nil && s.Library.Loc != nil {
+		return s.Library.Loc
 	}
 	return time.UTC
 }

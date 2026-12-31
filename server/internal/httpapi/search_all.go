@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 	"unicode"
 
 	"github.com/the-agency-labs/axiom/server/internal/catalog"
@@ -17,27 +18,65 @@ import (
 // searchAllKinds are the kinds "all" searches when the client names none.
 var searchAllKinds = catalog.Kinds
 
+// searchAllLate is how long a slow provider may go on in the background.
+const searchAllLate = 30 * time.Second
+
+// searchAllWait is how long an "all" search waits for its slowest provider.
+var searchAllWait = 5 * time.Second
+
+var errSearchSlow = errors.New("the provider is taking too long")
+
 // searchAll runs the same query on several kinds at once and interleaves the
 // results (the best hit of each kind first), so one search covers everything.
 // A kind whose provider fails or is not configured is skipped; only when every
 // kind fails is the error returned. Page n is page n of every kind, and
 // total_pages is the largest of them. "failed" lists the kinds whose provider
-// could not be asked, so the page can say what is missing.
+// could not be asked, or took longer than searchAllWait, so the page can say
+// what is missing; a late answer still lands in the cache for a retry.
 func (s *Server) searchAll(ctx context.Context, kinds []string, query string, page int) (providers.SearchPage, error) {
 	type out struct {
 		res providers.SearchPage
 		err error
 	}
-	outs := make([]out, len(kinds))
+	// The searches stop when the client leaves, but outlive a finished answer.
+	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), searchAllLate)
+	unlink := context.AfterFunc(ctx, cancel)
+	type answer struct {
+		i int
+		out
+	}
+	answers := make(chan answer, len(kinds))
 	var wg sync.WaitGroup
 	for i, kind := range kinds {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			outs[i].res, outs[i].err = s.Catalog.Reg.Search(ctx, kind, "", query, page, true)
+			res, err := s.Catalog.Reg.Search(sctx, kind, "", query, page, true)
+			answers <- answer{i, out{res, err}}
 		}()
 	}
-	wg.Wait()
+	go func() {
+		wg.Wait()
+		cancel()
+	}()
+	outs := make([]out, len(kinds))
+	for i := range outs {
+		outs[i].err = errSearchSlow
+	}
+	timer := time.NewTimer(searchAllWait)
+	defer timer.Stop()
+collect:
+	for range kinds {
+		select {
+		case a := <-answers:
+			outs[a.i] = a.out
+		case <-timer.C:
+			break collect
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	unlink()
 
 	lists := make([][]map[string]any, len(kinds))
 	totalPages, longest, failed := 1, 0, 0

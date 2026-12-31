@@ -539,3 +539,19 @@ func TestUnmarkSeasonIsOneActivityRow(t *testing.T) {
 	}
 	eq(t, "progress", f.entry(item).Progress, int64(0))
 }
+
+func TestShowCompletedMarksTheRestOfASeasonInProgress(t *testing.T) {
+	f := newFixture(t)
+	item := f.show("100", "Show", catalogtest.Season{Number: 1, AirDate: "2024-01-01", Episodes: append(
+		catalogtest.Eps(1, 5, "2024-01-01"), catalogtest.Eps(6, 2, "2999-01-01")...)})
+	f.watch(item, 1, 1, SourceManual)
+	for range 2 { // asking twice adds nothing
+		if err := f.svc.SetStatus(ctx, f.user, item.ID, Completed, SourceManual, time.Time{}); err != nil {
+			t.Fatal(err)
+		}
+		e := f.entry(item)
+		eq(t, "show", e.Status, InProgress) // two episodes are still to air
+		eq(t, "progress", e.Progress, int64(5))
+		eq(t, "watch rows", f.watchCount(item), 5)
+	}
+}

@@ -107,10 +107,16 @@ func (s *Service) Step(ctx context.Context, userID, itemID int64, up bool) error
 	})
 }
 
+// sameViewing is how close an automated play of a film must be to the last one
+// to be the same viewing: stopping past the watched mark and finishing the
+// film later that day (each stop is reported as a play) is not a rewatch.
+const sameViewing = 12 * time.Hour
+
 // WatchMovie records a play of a movie (or anime movie). The first play
 // completes the entry. Another play of a completed movie is a rewatch and
 // starts a new run, unless Import is set (a backfill never logs a rewatch)
-// or the source is automated and the play is the one already recorded.
+// or the source is automated and the play belongs to the viewing already
+// recorded (see sameViewing).
 func (s *Service) WatchMovie(ctx context.Context, userID, itemID int64, at time.Time, source string, opts WatchOptions) (WatchResult, error) {
 	var res WatchResult
 	item, err := s.Catalog.GetItem(ctx, itemID)
@@ -136,9 +142,9 @@ func (s *Service) WatchMovie(ctx context.Context, userID, itemID int64, at time.
 				return nil
 			}
 			if o.auto {
-				// A webhook retry of the play just recorded.
+				// A webhook retry, or the rest of a film stopped near its end.
 				if latest, err := s.lastMovieWatch(o, o.entry.ID); err == nil {
-					if d := o.at.Sub(parseStamp(latest.WatchedAt)); d < dupWindow && d > -dupWindow {
+					if d := o.at.Sub(parseStamp(latest.WatchedAt)); d < sameViewing && d > -sameViewing {
 						res.Skipped, res.Entry = true, *o.entry
 						return nil
 					}

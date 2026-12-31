@@ -162,9 +162,15 @@ func New(base *providers.Client, cfg config.Config) *Client {
 // GraphQL sends a query to AniList and returns the "data" object. HTTP
 // errors carry the first GraphQL error message as their details.
 func (c *Client) GraphQL(ctx context.Context, query string, variables map[string]any) (json.RawMessage, error) {
+	return c.GraphQLPages(ctx, query, variables, 1)
+}
+
+// GraphQLPages is GraphQL for a query that asks for several pages at once;
+// AniList counts each page as a request against its rate limit.
+func (c *Client) GraphQLPages(ctx context.Context, query string, variables map[string]any, pages int) (json.RawMessage, error) {
 	body, err := c.base.Do(ctx, providers.Request{
 		Provider: Label, Method: http.MethodPost, URL: c.url,
-		Body: map[string]any{"query": query, "variables": variables},
+		Body: map[string]any{"query": query, "variables": variables}, Cost: pages,
 	})
 	if err != nil {
 		return nil, handleError(err)

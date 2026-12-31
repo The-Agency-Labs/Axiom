@@ -266,6 +266,10 @@ export function titleHref(
 }
 
 /** Local calendar day as YYYY-MM-DD. */
+/** The day (YYYY-MM-DD) of a server timestamp where you are; a bare date is that day as it is. */
+export const localDay = (iso: string) =>
+	/^\d{4}-\d{2}-\d{2}$/.test(iso) ? iso : new Date(iso).toLocaleDateString('en-CA');
+
 export const todayISO = () => new Date().toLocaleDateString("en-CA");
 
 export const pluralize = (n: number, one: string, many = one + "s") =>

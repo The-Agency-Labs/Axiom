@@ -245,7 +245,8 @@ func TestMovieWatches(t *testing.T) {
 	}
 	f.env.Advance(time.Hour)
 
-	// Finishing it again is a rewatch: a new run.
+	// Finishing it again another day is a rewatch: a new run.
+	f.env.Advance(24 * time.Hour)
 	play("jellyfin", WatchOptions{})
 	e = f.entry(movie)
 	eq(t, "run after rewatch", e.Run, int64(2))

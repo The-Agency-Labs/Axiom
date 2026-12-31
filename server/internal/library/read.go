@@ -999,19 +999,15 @@ func (s *Service) Activity(ctx context.Context, userID int64, q ActivityQuery) (
 		}
 		return a.id > b.id
 	})
-	rows = mergeBursts(rows)
+	// Cut before folding: past `limit` rows the plays were not all read, so a
+	// folded page that reached further would skip the ones in between.
 	page := ActivityPage{}
-	if len(rows) > limit {
-		rows = rows[:limit]
+	if len(rows) > limit || len(events) >= rawEvents || len(plays) >= limit {
+		rows = rows[:min(limit, len(rows))]
 		c := rows[len(rows)-1].Cursor()
 		page.Next = &c
-	} else if len(events) >= rawEvents || len(plays) >= limit {
-		if len(rows) > 0 {
-			c := rows[len(rows)-1].Cursor()
-			page.Next = &c
-		}
 	}
-	page.Entries = rows
+	page.Entries = mergeBursts(rows)
 	return page, nil
 }
 

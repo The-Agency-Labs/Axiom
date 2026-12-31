@@ -311,18 +311,15 @@ func rebuildSessions(ctx context.Context, q *db.Queries, doc Document, device st
 	return nil
 }
 
-// effectiveItemTx is the item a document counts toward: its own, or the one
-// of the document it was merged into.
+// effectiveItemTx is the item a document counts toward: that of the document
+// it was merged into, else its own (the queries' COALESCE(r.item_id, d.item_id)).
 func effectiveItemTx(ctx context.Context, q *db.Queries, doc Document) sql.NullInt64 {
-	if doc.ItemID.Valid {
-		return doc.ItemID
-	}
 	if doc.MergedInto.Valid {
-		if t, err := q.GetReadingDocument(ctx, db.GetReadingDocumentParams{ID: doc.MergedInto.Int64, UserID: doc.UserID}); err == nil {
+		if t, err := q.GetReadingDocument(ctx, db.GetReadingDocumentParams{ID: doc.MergedInto.Int64, UserID: doc.UserID}); err == nil && t.ItemID.Valid {
 			return t.ItemID
 		}
 	}
-	return sql.NullInt64{}
+	return doc.ItemID
 }
 
 // UpdateProgress records a KOSync position and pushes it to the library.

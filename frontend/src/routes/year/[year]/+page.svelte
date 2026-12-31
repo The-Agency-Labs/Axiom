@@ -19,9 +19,12 @@
 		const current = year;
 		data = null;
 		error = '';
-		get<YearSnapshot>(`/years/${current}`)
-			.then((s) => current === year && (data = s))
-			.catch(() => (error = 'Could not build this year.'));
+		const show = (s: YearSnapshot) => {
+			if (current === year) data = s;
+		};
+		get<YearSnapshot>(`/years/${current}`, show)
+			.then(show)
+			.catch(() => current === year && (error = 'Could not build this year.'));
 	});
 	$effect(() => {
 		get<number[]>('/years')

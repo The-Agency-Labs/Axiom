@@ -143,10 +143,7 @@ func (s *Server) calendarFeed(w http.ResponseWriter, r *http.Request) {
 // days are in the user's time zone, default window: 30 days back to 90 ahead).
 func (s *Server) calendarJSON(_ http.ResponseWriter, r *http.Request) (any, error) {
 	u := overviewUser(r.Context())
-	loc, err := time.LoadLocation(u.Timezone)
-	if err != nil {
-		loc = time.UTC
-	}
+	loc := s.overviewLoc(&u)
 	today := s.calendarNow().In(loc)
 	today = time.Date(today.Year(), today.Month(), today.Day(), 0, 0, 0, 0, loc)
 	parse := func(name string, def time.Time) (time.Time, error) {

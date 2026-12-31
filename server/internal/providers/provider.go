@@ -77,12 +77,12 @@ func NewClient(c *cache.Cache) *Client {
 		Cache: c,
 		limiters: map[string]*limiter{
 			"api4.thetvdb.com":       newLimiter(10, time.Second),
-			"api.myanimelist.net":    newLimiter(30, time.Minute),
-			"graphql.anilist.co":     newLimiter(28, time.Minute),
+			"api.myanimelist.net":    newBurstLimiter(30, time.Minute, 6),
+			"graphql.anilist.co":     newBurstLimiter(28, time.Minute, 12),
 			"api.igdb.com":           newLimiter(3, time.Second),
 			"comicvine.gamespot.com": newLimiter(190, time.Hour),
 			"openlibrary.org":        newLimiter(20, time.Minute),
-			"api.hardcover.app":      newLimiter(50, time.Minute),
+			"api.hardcover.app":      newBurstLimiter(50, time.Minute, 6),
 			"boardgamegeek.com":      newLimiter(2, time.Second),
 			"":                       newLimiter(5, time.Second), // everything else
 		},
@@ -96,7 +96,11 @@ type Request struct {
 	URL      string
 	Header   http.Header
 	Body     any // JSON-encoded when set; a string or []byte is sent as-is
+	Cost     int // how many requests the host counts this as (0 = 1)
 }
+
+// maxAttempts is the first try plus three retries.
+const maxAttempts = 4
 
 // Do performs the request, waiting for the host's rate limit, retrying
 // network errors and 429/5xx up to 3 times (honouring Retry-After), and
@@ -121,7 +125,13 @@ func (c *Client) Do(ctx context.Context, req Request) ([]byte, error) {
 		}
 	}
 	var lastErr error
-	for attempt := 0; attempt < 4; attempt++ {
+	// No pause after the last attempt: there is nothing left to wait for.
+	pause := func(attempt int, retryAfter string) {
+		if attempt < maxAttempts-1 {
+			sleep(ctx, backoff(attempt, retryAfter))
+		}
+	}
+	for attempt := 0; attempt < maxAttempts; attempt++ {
 		httpReq, err := http.NewRequestWithContext(ctx, method, req.URL, bytes.NewReader(payload))
 		if err != nil {
 			return nil, err
@@ -135,7 +145,7 @@ func (c *Client) Do(ctx context.Context, req Request) ([]byte, error) {
 		if httpReq.Header.Get("User-Agent") == "" {
 			httpReq.Header.Set("User-Agent", "Axiom")
 		}
-		if err := c.limiterFor(httpReq.URL.Host).wait(ctx); err != nil {
+		if err := c.limiterFor(httpReq.URL.Host).wait(ctx, req.Cost); err != nil {
 			return nil, err
 		}
 		resp, err := c.HTTP.Do(httpReq)
@@ -144,7 +154,7 @@ func (c *Client) Do(ctx context.Context, req Request) ([]byte, error) {
 			if ctx.Err() != nil {
 				return nil, lastErr
 			}
-			sleep(ctx, backoff(attempt, ""))
+			pause(attempt, "")
 			continue
 		}
 		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
@@ -159,7 +169,7 @@ func (c *Client) Do(ctx context.Context, req Request) ([]byte, error) {
 		lastErr = &Error{Provider: req.Provider, Status: resp.StatusCode, Err: fmt.Errorf("%s", truncate(body))}
 		if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
 			slog.WarnContext(ctx, "provider retry", "provider", req.Provider, "status", resp.StatusCode, "attempt", attempt+1)
-			sleep(ctx, backoff(attempt, resp.Header.Get("Retry-After")))
+			pause(attempt, resp.Header.Get("Retry-After"))
 			continue
 		}
 		slog.ErrorContext(ctx, "provider error", "provider", req.Provider, "status", resp.StatusCode, "body", truncate(body))
@@ -242,34 +252,51 @@ func truncate(body []byte) string {
 	return string(body)
 }
 
-// limiter allows n requests per period (a token bucket refilled evenly).
+// limiter allows n requests in any period. Up to burst of them may go out at
+// once after a quiet spell; the rest are spread evenly, so a person's search
+// is not held back while a long import still stays within the limit.
 type limiter struct {
 	mu       sync.Mutex
-	interval time.Duration
-	next     time.Time
+	interval time.Duration // time to earn one request back
+	burst    int
+	next     time.Time // when the bucket is full again
 }
 
-func newLimiter(n int, per time.Duration) *limiter {
-	return &limiter{interval: per / time.Duration(n)}
+func newLimiter(n int, per time.Duration) *limiter { return newBurstLimiter(n, per, 1) }
+
+func newBurstLimiter(n int, per time.Duration, burst int) *limiter {
+	// The burst comes out of the period's n, so burst + refill never exceeds it.
+	return &limiter{interval: per / time.Duration(n-burst+1), burst: burst}
 }
 
-func (l *limiter) wait(ctx context.Context) error {
+// wait blocks until a request that counts as cost requests may go out. A
+// caller that gives up while waiting hands its place back.
+func (l *limiter) wait(ctx context.Context, cost int) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	cost = max(cost, 1)
 	l.mu.Lock()
 	now := time.Now()
-	at := l.next
-	if at.Before(now) {
-		at = now
+	if l.next.Before(now) {
+		l.next = now
 	}
-	l.next = at.Add(l.interval)
+	took := time.Duration(cost) * l.interval
+	l.next = l.next.Add(took)
+	d := l.next.Sub(now) - time.Duration(max(l.burst, cost))*l.interval
 	l.mu.Unlock()
-	if d := time.Until(at); d > 0 {
-		t := time.NewTimer(d)
-		defer t.Stop()
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-t.C:
-		}
+	if d <= 0 {
+		return nil
 	}
-	return nil
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		l.mu.Lock()
+		l.next = l.next.Add(-took)
+		l.mu.Unlock()
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
 }

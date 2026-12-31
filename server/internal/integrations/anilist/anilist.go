@@ -251,6 +251,7 @@ type run struct {
 	placed map[int64]map[string]bool
 	shows  map[int64]catalog.Item
 	latest time.Time
+	failed time.Time // edit time of the oldest entry to try again (zero: none)
 }
 
 func (r *run) src() string {
@@ -329,6 +330,7 @@ func (im *Importer) RunEntries(ctx context.Context, userID int64, anime, manga [
 		m, err := r.mapping(ctx, e.Media)
 		if err != nil {
 			r.warn("%s: %v", e.title(), err)
+			r.retry(e)
 			continue
 		}
 		fresh = append(fresh, placement{e, m})
@@ -351,6 +353,7 @@ func (im *Importer) RunEntries(ctx context.Context, userID int64, anime, manga [
 		if err != nil { // one bad entry mustn't stop the import
 			slog.WarnContext(ctx, "anilist: import failed for entry", "title", p.e.title(), "err", err)
 			r.warn("%s: %v", p.e.title(), err)
+			r.retry(p.e)
 		}
 	}
 	for _, e := range manga {
@@ -360,12 +363,16 @@ func (im *Importer) RunEntries(ctx context.Context, userID int64, anime, manga [
 		if err := r.syncCount(ctx, e, catalog.KindManga); err != nil {
 			slog.WarnContext(ctx, "anilist: import failed for manga", "title", e.title(), "err", err)
 			r.warn("%s: %v", e.title(), err)
+			r.retry(e)
 			continue
 		}
 		r.count("manga", 1)
 	}
 	r.finishShows(ctx)
 	r.res.Latest = r.latest
+	if !r.failed.IsZero() && !r.latest.Before(r.failed) {
+		r.res.Latest = r.failed.Add(-time.Second) // so the next run reads it again
+	}
 	return r.res, nil
 }
 
@@ -383,6 +390,21 @@ func seasonOf(m *mappings.Mapping) *int {
 	}
 	s := int(m.TvdbSeason.Int64)
 	return &s
+}
+
+// retryFor is how long an entry that fails is tried again; after that the
+// marker moves past it, so one broken entry can't hold the list back for good.
+const retryFor = 7 * 24 * time.Hour
+
+// retry keeps the incremental marker before an entry that failed.
+func (r *run) retry(e entry) {
+	at := time.Unix(e.UpdatedAt, 0).UTC()
+	if e.UpdatedAt == 0 || r.now.Sub(at) > retryFor {
+		return
+	}
+	if r.failed.IsZero() || at.Before(r.failed) {
+		r.failed = at
+	}
 }
 
 // isNew tracks the newest edit of the list and reports whether the entry is

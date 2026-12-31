@@ -145,6 +145,7 @@ func serve() error {
 		Auth: authSvc, Jobs: jobMgr, Cache: providerCache,
 		Catalog: cat, Library: lib,
 	}
+	server.RegisterJobs(jobMgr)
 	httpServer := &http.Server{
 		Addr:              cfg.Addr,
 		Handler:           server.Routes(),

@@ -53,6 +53,7 @@ type AniList interface {
 	EpisodeMedia(ctx context.Context, source, id string) anilist.EpisodeMedia
 	Credits(ctx context.Context, source, id string) ([]anilist.VoiceCredit, error)
 	GraphQL(ctx context.Context, query string, variables map[string]any) (json.RawMessage, error)
+	GraphQLPages(ctx context.Context, query string, variables map[string]any, pages int) (json.RawMessage, error)
 }
 
 // MAL is the MyAnimeList client.

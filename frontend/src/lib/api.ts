@@ -36,7 +36,7 @@ let freshUntil = 0;
 /** For the next few seconds, reads go to the server even when a saved answer exists. */
 export const readFresh = () => (freshUntil = Date.now() + 5000);
 
-async function request<T>(method: Method, path: string, body?: unknown, retried = false, overridden = false): Promise<T> {
+async function request<T>(method: Method, path: string, body?: unknown, retried = false, overridden = false, signal?: AbortSignal): Promise<T> {
 	const headers: Record<string, string> = { Accept: 'application/json' };
 	const isForm = typeof FormData !== 'undefined' && body instanceof FormData;
 	if (body !== undefined && !isForm) headers['Content-Type'] = 'application/json';
@@ -50,6 +50,7 @@ async function request<T>(method: Method, path: string, body?: unknown, retried 
 		method,
 		headers,
 		credentials: 'same-origin',
+		signal,
 		body: body === undefined ? undefined : isForm ? (body as FormData) : JSON.stringify(body)
 	});
 	if (!response.ok) {
@@ -93,9 +94,10 @@ if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
 /**
  * GET. `onFresh` (optional) is called with newer data when the service worker
  * served a cached copy first and the background refresh brought something new.
+ * `signal` drops a read nobody waits for any more, so the server stops working on it.
  */
-export function get<T>(path: string, onFresh?: (data: T) => void): Promise<T> {
-	const first = request<T>('GET', path);
+export function get<T>(path: string, onFresh?: (data: T) => void, signal?: AbortSignal): Promise<T> {
+	const first = request<T>('GET', path, undefined, false, false, signal);
 	if (onFresh) {
 		// Listen before the cached answer has been read: the refreshed one can arrive first.
 		const url = new URL(`/api/v1${path}`, location.origin).href;

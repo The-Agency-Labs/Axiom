@@ -32,6 +32,7 @@
 	let trackFor = $state<SearchResult | null>(null);
 	let trackOpen = $state(false);
 	let seq = 0;
+	let asking: AbortController | undefined;
 
 	// Fall back to the first enabled type when the remembered one is switched off.
 	$effect(() => {
@@ -46,6 +47,9 @@
 	async function run(next = 1) {
 		const q = query.trim();
 		const mine = ++seq;
+		asking?.abort(); // an older search would only hold up this one
+		asking = new AbortController();
+		const { signal } = asking;
 		if (!q) {
 			results = null;
 			loading = false;
@@ -64,7 +68,9 @@
 			let total: number;
 			for (;;) {
 				const data = await get<SearchPage>(
-					'/search' + qs({ media_type: type, q, page: at, types: type === 'all' ? types.join(',') : undefined })
+					'/search' + qs({ media_type: type, q, page: at, types: type === 'all' ? types.join(',') : undefined }),
+					undefined,
+					signal
 				);
 				if (mine !== seq) return;
 				total = data.total_pages ?? 1;
@@ -107,7 +113,7 @@
 			return;
 		}
 		loading = true;
-		const timer = setTimeout(() => run(), 350);
+		const timer = setTimeout(() => run(), 250);
 		return () => clearTimeout(timer);
 	});
 

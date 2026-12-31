@@ -754,7 +754,8 @@ func (o *op) completeShow() error {
 		if err != nil {
 			return err
 		}
-		if !has || es.Status != target {
+		// A season that stays In progress can still have aired episodes to mark.
+		if !has || es.Status != target || (target == InProgress && len(remaining) > 0) {
 			if err := o.putSeason(sd.Number, target); err != nil {
 				return err
 			}

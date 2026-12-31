@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"io/fs"
 	"net/http"
+	"sync"
 
 	"github.com/the-agency-labs/axiom/server/internal/auth"
 	"github.com/the-agency-labs/axiom/server/internal/cache"
@@ -25,6 +26,8 @@ type Server struct {
 	Cache   *cache.Cache
 	Catalog *catalog.Catalog
 	Library *library.Service
+
+	seasonalBusy sync.Map // seasonal cache keys being refreshed
 }
 
 // Routes builds the top-level handler. Areas register their routes on mux

@@ -100,13 +100,23 @@ func (c *Cache) setRaw(ctx context.Context, key string, data []byte, ttl time.Du
 
 // GetOrFetch fills dst from the cache, or calls fetch, caches its result for
 // ttl and fills dst from that. Concurrent calls for the same key share one
-// fetch. Errors from fetch are returned and not cached.
+// fetch. Errors from fetch are returned and not cached. fetch may stop with its
+// caller's ctx; others waiting on it then fetch for themselves.
 func (c *Cache) GetOrFetch(ctx context.Context, key string, ttl time.Duration, dst any, fetch func() (any, error)) error {
 	if ok, err := c.Get(ctx, key, dst); err != nil {
 		slog.WarnContext(ctx, "cache read failed, fetching", "key", key, "err", err)
 	} else if ok {
 		return nil
 	}
+	err := c.shareFetch(ctx, key, ttl, dst, fetch)
+	for try := 0; try < 3 && ctx.Err() == nil && errors.Is(err, context.Canceled); try++ {
+		// The caller that led the fetch left, this one did not.
+		err = c.shareFetch(ctx, key, ttl, dst, fetch)
+	}
+	return err
+}
+
+func (c *Cache) shareFetch(ctx context.Context, key string, ttl time.Duration, dst any, fetch func() (any, error)) error {
 	ch := c.sf.DoChan(key, func() (any, error) {
 		// Another caller may have filled it while we waited to become the leader.
 		if data, ok, err := c.raw(context.WithoutCancel(ctx), key); err == nil && ok {

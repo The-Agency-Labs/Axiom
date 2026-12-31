@@ -60,14 +60,21 @@
 			seasons = [];
 		}
 	}
+	let titlesSeq = 0;
+	let asking: AbortController | undefined;
 	async function loadTitles(pick: SeasonRef) {
+		const mine = ++titlesSeq;
+		asking?.abort(); // skipping through seasons only asks for the one you stop at
+		asking = new AbortController();
 		titles = null;
 		seasonalError = false;
 		try {
-			const d = await get<{ results: SeasonalTitle[] }>('/seasonal' + qs({ season: pick.season, year: pick.year }));
-			if (picked_season?.label === pick.label) titles = d.results;
+			const show = (d: { results: SeasonalTitle[] }) => {
+				if (mine === titlesSeq) titles = d.results;
+			};
+			show(await get<{ results: SeasonalTitle[] }>('/seasonal' + qs({ season: pick.season, year: pick.year }), show, asking.signal));
 		} catch {
-			if (picked_season?.label === pick.label) {
+			if (mine === titlesSeq) {
 				seasonalError = true;
 				titles = [];
 			}
@@ -78,7 +85,12 @@
 		if (!seasons) void loadSeasons();
 	});
 	$effect(() => {
-		if (view === 'seasonal' && picked_season) void loadTitles(picked_season);
+		if (view !== 'seasonal' || !picked_season) return;
+		const pick = picked_season;
+		titles = null;
+		// Stepping through seasons only loads the one you stop at.
+		const timer = setTimeout(() => void loadTitles(pick), titlesSeq ? 250 : 0);
+		return () => clearTimeout(timer);
 	});
 	/** Where the chosen season sits in the list, for the arrows. */
 	const seasonAt = $derived(seasons?.findIndex((x) => x.label === picked_season?.label) ?? -1);

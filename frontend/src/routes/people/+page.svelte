@@ -22,14 +22,16 @@
 	let found = $state<Person[] | null>(null);
 
 	async function load() {
+		const asked = filter;
 		loading = true;
 		try {
-			const params = FILTERS.find((f) => f.key === filter)!.params;
-			data = await get('/people' + qs({ ...params, min_titles: 2, limit: 120 }));
+			const params = FILTERS.find((f) => f.key === asked)!.params;
+			const found = await get<NonNullable<typeof data>>('/people' + qs({ ...params, min_titles: 2, limit: 120 }));
+			if (asked === filter) data = found;
 		} catch {
-			data ??= { pending: 0, library_titles: 0, results: [] };
+			if (asked === filter) data ??= { pending: 0, library_titles: 0, results: [] };
 		} finally {
-			loading = false;
+			if (asked === filter) loading = false;
 		}
 	}
 	$effect(() => {

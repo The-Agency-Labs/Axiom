@@ -231,8 +231,22 @@ func (r *Registry) Search(ctx context.Context, kind, source, query string, page 
 // anime search there is) and places its hits in TVDB, so romaji titles that
 // TVDB's aliases miss are found; AniList hits come first.
 func (r *Registry) searchShows(ctx context.Context, kind, query string, page int, showAdult bool) (SearchPage, error) {
+	var (
+		placed SearchPage
+		perr   error
+		wg     sync.WaitGroup
+	)
+	askAniList := kind == KindAnime && r.P.AniList != nil
+	if askAniList {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			placed, perr = r.searchAnime(ctx, kind, query, page, showAdult)
+		}()
+	}
 	res, err := r.P.TVDB.Search(ctx, query, page)
-	if err != nil && kind != KindAnime {
+	wg.Wait()
+	if err != nil && !askAniList {
 		return nil, err
 	}
 	var anime map[string]struct{}
@@ -243,8 +257,8 @@ func (r *Registry) searchShows(ctx context.Context, kind, query string, page int
 	}
 	out := []providers.Metadata{}
 	seen := map[string]bool{}
-	if kind == KindAnime && r.P.AniList != nil {
-		if placed, perr := r.searchAnime(ctx, kind, query, page, showAdult); perr == nil {
+	if askAniList {
+		if perr == nil {
 			series := map[string]providers.Metadata{}
 			for _, hit := range providers.List(res, "results") {
 				series[idString(hit["media_id"])] = hit

@@ -42,13 +42,13 @@ func (s *Server) overviewMe(r *http.Request) (any, error) {
 	if p.Token != nil {
 		kind, scope = "token", p.Token.Scope
 	}
-	return map[string]any{"username": p.User.Username, "auth": kind, "scope": scope, "timezone": overviewLoc(&p.User).String()}, nil
+	return map[string]any{"username": p.User.Username, "auth": kind, "scope": scope, "timezone": s.overviewLoc(&p.User).String()}, nil
 }
 
 func (s *Server) overviewSummary(r *http.Request) (any, error) {
 	ctx := r.Context()
 	u := overviewUser(ctx)
-	loc := overviewLoc(&u)
+	loc := s.overviewLoc(&u)
 	days, err := overviewIntParam(r.URL.Query(), "recent_days", 30)
 	if err != nil {
 		return nil, err

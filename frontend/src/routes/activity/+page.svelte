@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { CalendarDays, History } from '@lucide/svelte';
+	import { untrack } from 'svelte';
 	import { get, qs } from '#lib/api.ts';
 	import Cover from '#lib/components/Cover.svelte';
 	import { MEDIA, titleHref } from '#lib/media.ts';
@@ -42,8 +43,16 @@
 		await more();
 	}
 
+	$effect(() => untrack(() => void more()));
+
+	// Load the next page when the end of the list nears the viewport. Watching starts anew after
+	// every load, so a short page that leaves the end in view is followed by the next one.
+	let end = $state<HTMLElement>();
 	$effect(() => {
-		void more();
+		if (!end || loading || done || failed) return;
+		const observer = new IntersectionObserver((items) => items[0].isIntersecting && more(), { rootMargin: '500px' });
+		observer.observe(end);
+		return () => observer.disconnect();
 	});
 
 	const days = $derived.by(() => {
@@ -61,12 +70,6 @@
 		if (iso === today) return 'Today';
 		if (iso === yesterday) return 'Yesterday';
 		return new Date(iso + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
-	}
-
-	function sentinel(node: HTMLElement) {
-		const observer = new IntersectionObserver((items) => items[0].isIntersecting && more(), { rootMargin: '500px' });
-		observer.observe(node);
-		return { destroy: () => observer.disconnect() };
 	}
 
 	const timeOf = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
@@ -130,7 +133,7 @@
 				{#snippet actions()}<Button variant="primary" href="/search">Find something</Button>{/snippet}
 			</EmptyState>
 		{:else if !done}
-			<div use:sentinel class="h-20 py-2">
+			<div bind:this={end} class="h-20 py-2">
 				{#if loading}<Skeleton class="h-16 w-full" />{/if}
 			</div>
 		{/if}

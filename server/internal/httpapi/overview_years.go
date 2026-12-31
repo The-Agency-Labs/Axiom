@@ -23,7 +23,7 @@ var overviewKindOrder = []string{
 // overviewYears lists years with tracked activity (api/years.py: years).
 func (s *Server) overviewYears(r *http.Request) (any, error) {
 	u := overviewUser(r.Context())
-	loc := overviewLoc(&u)
+	loc := s.overviewLoc(&u)
 	enabled, err := s.overviewEnabled(r.Context(), u.ID)
 	if err != nil {
 		return nil, err
@@ -134,7 +134,7 @@ func overviewGenres(item db.Item) []string {
 
 // overviewSnapshot builds the year-end snapshot (api/years.py: build_snapshot).
 func (s *Server) overviewSnapshot(ctx context.Context, u db.User, year int) (map[string]any, error) {
-	loc := overviewLoc(&u)
+	loc := s.overviewLoc(&u)
 	enabled, err := s.overviewEnabled(ctx, u.ID)
 	if err != nil {
 		return nil, err

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { CalendarRange, ChevronRight, Clock, NotebookPen, Repeat, Trash2 } from '@lucide/svelte';
+	import { onDestroy } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { ApiError, get, mutate, qs } from '#lib/api.ts';
@@ -48,6 +49,8 @@
 	let synopsisOpen = $state(false);
 	let tracking = $state(false);
 	let loadedFor = '';
+	// Answers that arrive after leaving the page belong to nobody.
+	onDestroy(() => (loadedFor = ''));
 
 	const base = $derived(`/library/${kind}/${entry?.id}`);
 
@@ -55,10 +58,11 @@
 	 * The title's current entry. The `?e=` hint may name an earlier run, which can't be edited, so it
 	 * only stands in when this address finds nothing or the lookup can't be made.
 	 */
-	async function findEntryId(): Promise<number | null> {
+	async function findEntryId(onFresh?: () => void): Promise<number | null> {
 		try {
 			const found = await get<{ id: number | null }>(
-				'/library/find' + qs({ media_type: kind, source, media_id: mediaId })
+				'/library/find' + qs({ media_type: kind, source, media_id: mediaId }),
+				onFresh
 			);
 			return found.id ?? hint;
 		} catch (e) {
@@ -67,9 +71,9 @@
 		}
 	}
 
-	async function fetchEntry(id: number): Promise<EntryDetail | null> {
+	async function fetchEntry(id: number, onFresh?: () => void): Promise<EntryDetail | null> {
 		try {
-			return await get<EntryDetail>(`/library/${kind}/${id}?include_metadata=false`);
+			return await get<EntryDetail>(`/library/${kind}/${id}?include_metadata=false`, onFresh);
 		} catch (e) {
 			if (e instanceof ApiError && e.status === 404) return null;
 			throw e;
@@ -100,8 +104,12 @@
 			.finally(() => key === loadedFor && (mdLoading = false));
 
 		try {
-			const id = await findEntryId();
-			const found = id ? await fetchEntry(id) : null;
+			// Saved answers show at once; when the server knows better, pick that up.
+			const fresher = () => {
+				if (key === loadedFor && phase === 'ready') void adopt();
+			};
+			const id = await findEntryId(fresher);
+			const found = id ? await fetchEntry(id, fresher) : null;
 			if (key !== loadedFor) return;
 			entry = found;
 			if (hasEpisodes(kind, source)) {
@@ -116,10 +124,12 @@
 
 	/** After an action on a title that was not tracked yet (marking an episode tracks it), pick up the entry. */
 	async function adopt() {
+		const key = loadedFor;
 		if (!entry) {
 			try {
 				const id = await findEntryId();
-				if (id) entry = await fetchEntry(id);
+				const found = id ? await fetchEntry(id) : null;
+				if (found && key === loadedFor) entry = found;
 			} catch {
 				/* the page keeps working without it */
 			}
@@ -129,10 +139,11 @@
 	/** Re-read the entry without disturbing what is on screen. */
 	async function refreshEntry() {
 		if (!entry) return;
+		const key = loadedFor;
 		try {
 			// A rewatch starts a new run: follow it.
 			const next = await fetchEntry((await findEntryId()) ?? entry.id);
-			if (next) entry = next;
+			if (next && key === loadedFor) entry = next;
 		} catch {
 			/* keep what we have */
 		}
@@ -241,13 +252,16 @@
 	function track(status: Status) {
 		if (tracking) return;
 		tracking = true;
+		const key = loadedFor;
 		mutate<Entry>({
 			path: '/library',
 			body: { media_type: kind, source, media_id: mediaId, status },
 			label: `${title || 'Title'} tracked`,
 			onSuccess: async (created) => {
 				toast(`Added to ${status === 'Planning' ? 'your plan' : 'your library'}`, { kind: 'success' });
-				entry = await fetchEntry(created.id);
+				const tracked = await fetchEntry(created.id);
+				if (key !== loadedFor) return;
+				entry = tracked;
 				if (entry) await goto(titleHref({ source, media_id: mediaId }, kind, entry.id), { replaceState: true });
 				if (show) void show.refresh();
 			}
@@ -290,13 +304,19 @@
 		});
 	}
 
-	function saveDetails(v: { start_date: string; end_date: string; notes: string }) {
+	function saveDetails(v: { start_date?: string; end_date?: string; notes: string }) {
 		const current = entry;
 		if (!current) return;
 		const before = { start: current.start_date, end: current.end_date, notes: current.notes };
-		save(v, `${title}: dates and notes`, () => {
-			current.start_date = v.start_date || null;
-			current.end_date = v.end_date || null;
+		// A picked day is sent as noon here, so it is that day in the server's UTC stamps too.
+		const change: Record<string, unknown> = { notes: v.notes };
+		for (const f of ['start_date', 'end_date'] as const) {
+			const day = v[f];
+			if (day !== undefined) change[f] = day && new Date(`${day}T12:00:00`).toISOString();
+		}
+		save(change, `${title}: dates and notes`, () => {
+			if (v.start_date !== undefined) current.start_date = v.start_date || null;
+			if (v.end_date !== undefined) current.end_date = v.end_date || null;
 			current.notes = v.notes;
 			return () => Object.assign(current, { start_date: before.start, end_date: before.end, notes: before.notes });
 		});
@@ -310,6 +330,7 @@
 	function watchAgain() {
 		const current = entry;
 		if (!current) return;
+		const key = loadedFor;
 		mutate<Entry>({
 			path: `${base}/watches`,
 			body: {},
@@ -317,7 +338,7 @@
 			onSuccess: async (next) => {
 				if (!next) return;
 				const detail = await fetchEntry(next.id).catch(() => null);
-				if (detail) entry = detail;
+				if (detail && key === loadedFor) entry = detail;
 			}
 		});
 	}
@@ -341,13 +362,14 @@
 	function remove() {
 		const current = entry;
 		if (!current) return;
+		const key = loadedFor;
 		mutate({
 			method: 'DELETE',
 			path: `${base}`,
 			label: `${title} removed`,
 			onSuccess: () => {
 				toast(`${title} removed from your library`, { kind: 'success' });
-				goto(`/library/${kind}`, { replaceState: true });
+				if (key === loadedFor) goto(`/library/${kind}`, { replaceState: true });
 			}
 		});
 	}

@@ -59,7 +59,11 @@ export class ShowState {
 
 	async load() {
 		try {
-			this.show = await get<Show>(this.base, (d) => (this.show = d));
+			this.show = await get<Show>(this.base, (d) => {
+				this.show = d;
+				this.upSeason = ShowState.pick(d.seasons);
+				void this.loadSeason(this.upSeason);
+			});
 		} catch {
 			this.error = 'Could not load seasons.';
 			return;

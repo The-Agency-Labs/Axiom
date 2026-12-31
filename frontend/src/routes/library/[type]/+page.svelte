@@ -4,7 +4,7 @@
 	import { get, qs } from '#lib/api.ts';
 	import Cover from '#lib/components/Cover.svelte';
 	import SortSheet from '#lib/components/library/SortSheet.svelte';
-	import { hasEpisodes, isMediaType, MEDIA, NO_STATUS, progressLabel, STATUS_COLOR, STATUSES, titleHref, yearView, formatScore } from '#lib/media.ts';
+	import { hasEpisodes, isMediaType, localDay, MEDIA, NO_STATUS, progressLabel, STATUS_COLOR, STATUSES, titleHref, yearView, formatScore } from '#lib/media.ts';
 	import { onSynced } from '#lib/offline.svelte.ts';
 	import { settings, typeDefaults } from '#lib/settings.svelte.ts';
 	import type { Entry, LibraryResponse, MediaType, SeasonFinished, Status } from '#lib/types.ts';
@@ -174,7 +174,7 @@
 		const out: { label: string; list: SeasonFinished[] }[] = [];
 		for (const s of seasons ?? []) {
 			if (q && !s.item.title.toLowerCase().includes(q)) continue;
-			const label = s.end_date ? s.end_date.slice(0, 4) : 'Date unknown';
+			const label = s.end_date ? localDay(s.end_date).slice(0, 4) : 'Date unknown';
 			if (year && label !== year) continue;
 			if (out.at(-1)?.label !== label) out.push({ label, list: [] });
 			out.at(-1)!.list.push(s);
@@ -229,7 +229,7 @@
 		const out: { label: string; entries: Entry[] }[] = [];
 		for (const e of sorted) {
 			const d = yearDate(e);
-			const label = d ? d.slice(0, 4) : yv.missing;
+			const label = d ? localDay(d).slice(0, 4) : yv.missing;
 			if (out.at(-1)?.label !== label) out.push({ label, entries: [] });
 			out.at(-1)!.entries.push(e);
 		}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/the-agency-labs/axiom/server/internal/catalog"
 	"github.com/the-agency-labs/axiom/server/internal/catalog/catalogtest"
@@ -66,5 +67,27 @@ func TestSearchAllNamesTheKindsThatFailed(t *testing.T) {
 	}
 	if n := len(providers.List(res, "results")); n != 1 {
 		t.Errorf("%d results", n)
+	}
+}
+
+type slowTMDB struct{ *catalogtest.TMDB }
+
+func (slowTMDB) Search(ctx context.Context, _, _ string, _ int, _ bool) (providers.SearchPage, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+func TestSearchAllDoesNotWaitForASlowProvider(t *testing.T) {
+	defer func(d time.Duration) { searchAllWait = d }(searchAllWait)
+	searchAllWait = 50 * time.Millisecond
+	s := &Server{Catalog: &catalog.Catalog{Reg: catalog.NewRegistry(catalog.Providers{TMDB: slowTMDB{}, MAL: upMAL{}}, nil)}}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	res, err := s.searchAll(ctx, []string{"movie", "manga"}, "train", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := res["failed"].([]string); !slices.Equal(got, []string{"movie"}) || len(providers.List(res, "results")) != 1 {
+		t.Errorf("failed = %v, results = %v", got, res["results"])
 	}
 }
